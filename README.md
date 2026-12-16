@@ -249,7 +249,6 @@ The build writes the Windows ZIP and `SHA256SUMS.txt` to `bin/release`.
 ## Roadmap
 
 - [ ] Verify charging with the CLI on **native Linux**
-- [ ] **macOS** support
 
 ## Support the project
 
