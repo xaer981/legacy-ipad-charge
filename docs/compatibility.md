@@ -61,6 +61,10 @@ An independent libusb probe tested the iPad 2 GSM (`A1396`, `05AC:12A2`, iOS 9.3
 
 Both trials returned to 500 mA in `ioreg`. The figures describe the limit reported by iOS and the battery current. Hardware verification of the packaged CLI on native Linux is pending. See the [Linux guide](linux.md) for scope and setup.
 
+## macOS
+
+An iPad 2 GSM charged using macOS's built-in USB charging when connected directly to a MacBook Pro through a USB-A to USB-C adapter. iOS reported a 2,400 mA input limit at 5 V and positive battery current.
+
 ## Report your iPad
 
 1. Create and review a read-only USB report ([Windows](../README.md#help) · [Linux](linux.md#share-a-compatibility-report)). If the CLI cannot run, include its error and whether the host recognized the iPad.
