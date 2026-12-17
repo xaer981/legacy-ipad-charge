@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="src/LegacyIpadCharge/LegacyIpadCharge.csproj" />
+  <Project Path="src/LegacyIpadCharge.Gui/LegacyIpadCharge.Gui.csproj" />
   <Project Path="tests/LegacyIpadCharge.Tests/LegacyIpadCharge.Tests.csproj" />
 </Solution>

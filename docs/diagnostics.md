@@ -17,7 +17,11 @@ Use `devices` to find an iPad's VID and PID and pass them to `inspect`. The exam
 
 On Windows, `probe --dry-run` reads PnP information about the WinUSB path. `winUsbServiceSeen` describes the PnP service assignment and `winRtUsbRestricted` reports the WinRT USB restriction when available. On Linux, inventory and `probe --dry-run` read sysfs. A physical USB path is shown for a supported unambiguous PCI USB controller and port chain. Use `charge check` to verify that the charging transport can open the selected iPad.
 
+On Windows, `device.microsoftWpd` in JSON or `microsoft_wpd` in CSV identifies a listed physical iPad using Microsoft's `wpdmtp.inf` and `WUDFWpdMtp` service. A WPD interface on an Apple composite device does not qualify. The GUI and CLI detect [Microsoft WPD](libusb-charge.md#microsoft-wpd) automatically. This flag describes the driver. Run `charge check` to check filter access and [verify charging](README.md#verify-charging) separately.
+
 ## Read battery current
+
+The CLI reads `ioreg` over SSH or from a file, independently of the USB driver and Apple software on the PC. The GUI uses [optional Apple USB telemetry](libusb-charge.md#read-power-from-the-ipad-over-usb) for the input limit and voltage.
 
 On the test iPad, this workflow used an existing jailbreak and SSH access. For an iPad running stock iOS, follow the [stock iOS verification steps](libusb-charge.md#stock-ios).
 

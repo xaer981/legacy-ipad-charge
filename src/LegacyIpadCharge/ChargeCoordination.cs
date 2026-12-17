@@ -23,6 +23,14 @@ internal sealed class WindowsChargeCoordination(string lockPath, string restoreE
 {
     public IDisposable Lock() => LibusbFiles.Lock(lockPath);
 
+    internal bool TrialHoldsLock(IOException error)
+    {
+        if ((error.HResult & 0xFFFF) is not (32 or 33) || !EventWaitHandle.TryOpenExisting(restoreEvent, out var signal))
+            return false;
+        signal.Dispose();
+        return true;
+    }
+
     public IChargeTrialSignal BeginTrial()
     {
         var signal = new EventWaitHandle(false, EventResetMode.ManualReset, restoreEvent, out var created);

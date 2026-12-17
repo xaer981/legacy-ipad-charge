@@ -6,11 +6,14 @@
 | --- | --- |
 | Check my hardware | [USB port and cable](#check-the-usb-port) · [iPad model](compatibility.md) · [Windows 10 status](libusb-charge.md#windows-10-x64-untested) |
 | Set up charging for the first time | [Windows quick start](../README.md#quick-start) · [Linux quick start](linux.md#1-get-the-cli) |
+| Charge on Windows without Apple software | [Microsoft WPD in the GUI and CLI](libusb-charge.md#microsoft-wpd) · [Hardware results](compatibility.md#microsoft-wpd-in-a-windows-vm) |
+| Use the Windows desktop app | [Change the limit, set up automatic charging or minimize to the tray](libusb-charge.md#windows-desktop-app) |
+| Read the input limit and voltage on Windows | [Required components](libusb-charge.md#read-power-from-the-ipad-over-usb) · [Setup with or without iTunes](libusb-charge.md#apple-setup-for-live-readings) |
 | Try a higher current or enable it for daily use | [Windows charging commands](libusb-charge.md#charging-commands) · [Linux trial and daily use](linux.md#3-try-a-higher-current) |
 | Check whether charging worked | [Stock iOS or jailbreak](#verify-charging) |
 | Fix a setup or charging error | [Windows](libusb-charge.md#troubleshooting) · [Linux](linux.md#troubleshooting) · [Read-only diagnostics](diagnostics.md) |
 | Return to 500 mA | [Windows](libusb-charge.md#restore-500-ma) · [Linux](linux.md#4-enable-charging-for-daily-use) |
-| Upgrade or remove the Windows filter | [Upgrade from PowerShell](libusb-charge.md#upgrade-from-the-powershell-release) · [Remove the filter](libusb-charge.md#remove-the-device-filter) |
+| Upgrade the app or remove the Windows filter | [Upgrade on Windows](libusb-charge.md#upgrade-on-windows) · [Remove the filter](libusb-charge.md#remove-the-device-filter) |
 | Share results for a model | [Report your iPad](compatibility.md#report-your-ipad) |
 
 ## Check the USB port

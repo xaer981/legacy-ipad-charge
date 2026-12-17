@@ -36,7 +36,7 @@ body:
     id: host-os
     attributes:
       label: Host OS version
-      description: On Windows, include the build, Apple USB driver version, and Memory Integrity status if known. On Linux, include the distribution, kernel version, and whether it is a native host or WSL.
+      description: On Windows, include the build, USB driver (Microsoft WPD or Apple USB), filter version and Memory Integrity status if known. On Linux, include the distribution, kernel version, and whether it is a native host or WSL.
       placeholder: Windows 11 x64, build 26100, or Debian 13 x64, Linux 6.12
     validations:
       required: true

@@ -17,6 +17,6 @@
 ## Licenses
 
 - The project's source and documentation use the [MIT License](../LICENSE).
-- Download [libusb-win32 1.4.0.2](https://github.com/mcuee/libusb-win32/releases/tag/release_1.4.0.2) separately under its own license. The Windows ZIP includes the project's charging and diagnostic executable.
+- The Windows ZIP includes the desktop app and CLI. Download the [libusb-win32 1.4.0.2 filter](https://github.com/mcuee/libusb-win32/releases/tag/release_1.4.0.2) separately under its own license. Apple software is optional for live readings and is distributed separately.
 - The Linux binary uses the distribution's [libusb-1.0 runtime](https://github.com/libusb/libusb) under its own LGPL license.
-- Each release archive includes the license and third-party notices for the .NET runtime version used to build its executable.
+- Each archive includes the .NET runtime license and third-party notices. The Windows ZIP also includes the Windows Desktop runtime license.

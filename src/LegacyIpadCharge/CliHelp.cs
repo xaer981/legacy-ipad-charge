@@ -3,6 +3,7 @@ namespace LegacyIpadCharge;
 internal static class CliHelp
 {
     private sealed record Entry(string Summary, string Arguments = "", string Details = "", string? Example = null);
+    private static string WindowsOnly(string text) => OperatingSystem.IsWindows() ? text : "";
 
     private static readonly Dictionary<string, Entry> Commands = new(StringComparer.Ordinal)
     {
@@ -35,7 +36,10 @@ internal static class CliHelp
             --format     Output format (default: one JSON object per line).
             """, "monitor --source ssh --host ipad --format csv"),
         ["charge check"] = new("Check access to one supported iPad without sending a charging request.",
-            Details: "Run this after setup or reconnecting the iPad. PASS confirms the CLI can open the charging transport."),
+            WindowsOnly("[--wpd-get-status]"),
+            "By default, PASS confirms access to the charging transport without sending a USB request." +
+            WindowsOnly("\nThe CLI uses libusb-win32 with Microsoft WPD or the existing Apple USB driver." +
+                "\n--wpd-get-status   Send one standard USB GET_STATUS to a Microsoft WPD iPad. This does not read the charging limit.")),
         ["charge confirm-port"] = new("Save the verified current rating for the connected USB path.",
             "--max-ma <mA>",
             """
@@ -50,7 +54,8 @@ internal static class CliHelp
             --seconds    Trial duration (1-180, default: 30).
             Save a sufficient rating with charge confirm-port first. Check USB data and charging during the trial.
             Ctrl+C also triggers a restore attempt. RESTORE_OK confirms that the restore request completed.
-            """, "charge trial --limit-ma 1000 --seconds 30"),
+            """ + WindowsOnly("\nMicrosoft WPD is detected automatically. The legacy --experimental-wpd flag requires WPD."),
+            "charge trial --limit-ma 1000 --seconds 30"),
         ["charge enable"] = new("Request a higher current for daily use, without a timer.",
             "[--limit-ma <mA>]",
             """
@@ -64,13 +69,17 @@ internal static class CliHelp
             "--bin <folder>",
             """
             Windows x64 only. Run from an administrator terminal.
+            The filter installer needs the Microsoft Visual C++ v14 Redistributable (x64).
             --bin   Path to the bin folder in the extracted libusb-win32 1.4.0.2 package.
+            Setup detects Microsoft WPD or the Apple USB driver and keeps it in place.
+            The legacy --experimental-wpd flag requires Microsoft WPD.
             Keep the rollback file printed by the installer. Reconnect the iPad and run charge check.
             """, "filter install --bin \"C:\\path\\to\\libusb-win32\\bin\""),
         ["filter remove"] = new("Remove the installed filter using its rollback file.",
             "--rollback-file <file> [--recover-staged-package <oemNN.inf>]",
             """
             Windows x64 only. Run charge restore first, then remove from an administrator terminal.
+            Detaching the filter requires the same Visual C++ x64 runtime as installation.
             --rollback-file          Path to the backup printed by filter install.
             --recover-staged-package Use only for interrupted or older installations. Supply the verified published INF name.
             If prompted, reconnect the iPad and run the same removal command again.
@@ -88,6 +97,8 @@ internal static class CliHelp
             case "":
                 output.WriteLine("Legacy iPad USB Charging");
                 output.WriteLine("Request more charging current for a supported iPad while keeping its USB data connection.");
+                if (OperatingSystem.IsWindows())
+                    output.WriteLine("Use libusb-win32 with Microsoft WPD or the existing Apple USB driver. No iTunes required.");
                 output.WriteLine($"\nUsage\n  {executable} <command> [options]");
                 WriteList(output, "Charging", command => command.StartsWith("charge ", StringComparison.Ordinal));
                 WriteList(output, "Diagnostics and battery telemetry", command => !command.Contains(' '));

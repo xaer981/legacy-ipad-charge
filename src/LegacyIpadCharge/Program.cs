@@ -179,7 +179,7 @@ static void RunWindowsCommand(string command, Dictionary<string, string> options
         case "filter install":
             var bin = Required(options, "--bin");
             RequireAdministrator(identity);
-            new FilterInstallation(hardware, paths, Console.Out).Install(bin);
+            new FilterInstallation(hardware, paths, Console.Out).Install(bin, options.ContainsKey("--experimental-wpd"));
             return;
         case "filter remove":
             var rollback = Required(options, "--rollback-file");
@@ -190,7 +190,8 @@ static void RunWindowsCommand(string command, Dictionary<string, string> options
     }
 
     var coordination = new WindowsChargeCoordination(paths.ChargeLock, @"Local\LegacyIpadCharge-restore-" + identity.User!.Value);
-    RunChargeCommand(new ChargeCommands(hardware, paths.UserData, coordination, "libusb0", Console.Out, Console.Error),
+    RunChargeCommand(new ChargeCommands(hardware, paths.UserData, coordination, "libusb0", Console.Out, Console.Error,
+        new ChargeRequestState(paths.UserData)),
         command, options, token);
 }
 
@@ -199,13 +200,14 @@ static void RunChargeCommand(ChargeCommands charge, string command, Dictionary<s
     switch (command)
     {
         case "charge check":
-            charge.Check();
+            charge.Check(wpdGetStatus: options.ContainsKey("--wpd-get-status"));
             return;
         case "charge confirm-port":
             charge.ConfirmPort(PositiveInteger(Required(options, "--max-ma"), "--max-ma"));
             return;
         case "charge trial":
-            charge.Trial(CurrentLimit(options, "1000"), Seconds(options, "--seconds", 30, 1, 180), token);
+            charge.Trial(CurrentLimit(options, "1000"), Seconds(options, "--seconds", 30, 1, 180), token,
+                options.ContainsKey("--experimental-wpd"));
             return;
         case "charge enable":
             charge.Enable(CurrentLimit(options, "2000"));
@@ -246,11 +248,12 @@ static Dictionary<string, string> ParseOptions(string command, string[] args)
         "probe" => ["--dry-run", "--vid", "--pid"],
         "report" => ["--format", "--input"],
         "monitor" => ["--source", "--host", "--identity", "--interval", "--duration", "--format"],
-        "charge check" or "charge restore" => [],
+        "charge check" => ["--wpd-get-status"],
+        "charge restore" => [],
         "charge confirm-port" => ["--max-ma"],
-        "charge trial" => ["--limit-ma", "--seconds"],
+        "charge trial" => ["--limit-ma", "--seconds", "--experimental-wpd"],
         "charge enable" => ["--limit-ma"],
-        "filter install" => ["--bin"],
+        "filter install" => ["--bin", "--experimental-wpd"],
         "filter remove" => ["--rollback-file", "--recover-staged-package"],
         _ => throw new UsageError("Unknown command.")
     };
@@ -260,7 +263,9 @@ static Dictionary<string, string> ParseOptions(string command, string[] args)
         var option = args[i];
         if (!allowed.Contains(option) || options.ContainsKey(option))
             throw new UsageError("Unknown or repeated option.");
-        if (option == "--dry-run")
+        if (!OperatingSystem.IsWindows() && option is ("--experimental-wpd" or "--wpd-get-status"))
+            throw new UsageError("Microsoft WPD options require Windows.");
+        if (option is "--dry-run" or "--experimental-wpd" or "--wpd-get-status")
             options.Add(option, "");
         else if (++i < args.Length && args[i].Length > 0 && !args[i].StartsWith("--", StringComparison.Ordinal))
             options.Add(option, args[i]);

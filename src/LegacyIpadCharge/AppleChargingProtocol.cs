@@ -35,6 +35,9 @@ internal sealed record UsbTransportCapabilities(string State, bool? WinUsbServic
             return new(nameof(ChargingState.Unsupported), null, "No matching present device.");
         var nodes = devices.SelectMany(device => device.Functions.Prepend(device.Device));
         var winUsbSeen = nodes.Any(node => string.Equals(node.Service, "WinUSB", StringComparison.OrdinalIgnoreCase));
+        if (devices is [var ipad] && ipad.Device.MicrosoftWpd)
+            return new(nameof(ChargingState.ReadOnly), winUsbSeen,
+                "Microsoft WPD (wpdmtp.inf) on the physical iPad. Use charge check to verify the libusb0 filter.");
         return new(nameof(ChargingState.ReadOnly), winUsbSeen, winUsbSeen
             ? "WinUSB service is visible in PnP. WinUSB endpoint 0 access remains unverified."
             : "No WinUSB service is visible in PnP. Use charge check to verify the libusb0 filter.");

@@ -10,17 +10,25 @@ namespace LegacyIpadCharge;
 internal sealed class LibusbConnection : IChargeConnection
 {
     private const uint VendorWrite = 0x222030;
+    private const uint GetDeviceStatus = 0x22201C; // LIBUSB_IOCTL_GET_STATUS, function 0x807
     private const uint GetObjectName = 0x2223FC;
     private const int RequestSize = 24;
     private readonly SafeFileHandle handle;
 
     private LibusbConnection(SafeFileHandle handle) => this.handle = handle;
 
+    internal static byte[] RequestHeader()
+    {
+        // Zero recipient and index already select the device for GET_STATUS.
+        var request = new byte[RequestSize];
+        BinaryPrimitives.WriteUInt32LittleEndian(request, 3000);
+        return request;
+    }
+
     internal static byte[] Request(int offsetMa)
     {
         // libusb0 uses vendor type 2. The Apple active current offset is in wIndex.
-        var request = new byte[RequestSize];
-        BinaryPrimitives.WriteUInt32LittleEndian(request, 3000);
+        var request = RequestHeader();
         BinaryPrimitives.WriteUInt32LittleEndian(request.AsSpan(4), 2);
         BinaryPrimitives.WriteUInt32LittleEndian(request.AsSpan(12), 0x40);
         BinaryPrimitives.WriteUInt32LittleEndian(request.AsSpan(20), checked((uint)offsetMa));
@@ -64,6 +72,17 @@ internal sealed class LibusbConnection : IChargeConnection
         count >= 2 && count < buffer.Length && buffer[count - 1] == 0 &&
         Encoding.ASCII.GetString(buffer, 0, (int)count - 1)
             .EndsWith(@"\Enum\" + instanceId + @"\Device Parameters", StringComparison.OrdinalIgnoreCase);
+
+    public ushort GetStatus()
+    {
+        var response = new byte[2];
+        if (!DeviceIoControl(handle, GetDeviceStatus, RequestHeader(), RequestSize,
+                response, (uint)response.Length, out var count, IntPtr.Zero))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "USB GET_STATUS failed.");
+        if (count != response.Length)
+            throw new IOException("Expected two bytes from USB GET_STATUS.");
+        return BinaryPrimitives.ReadUInt16LittleEndian(response);
+    }
 
     public void Send(int offsetMa)
     {

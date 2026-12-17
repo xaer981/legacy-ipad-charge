@@ -1,0 +1,177 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Shapes;
+
+namespace LegacyIpadCharge.Gui;
+
+internal sealed record DeviceStatus(ChargeTarget? Target, string Device, WindowsFilterStatus? Filter = null,
+    string? Version = null, bool CanCharge = false, int? PortLimit = null, ChargeRequest? Request = null,
+    string? Problem = null, bool TrialActive = false, bool AutomaticAllowed = true)
+{
+    internal bool MicrosoftWpd => Target?.MicrosoftWpd == true;
+
+    internal string FilterSummary => Filter switch
+    {
+        WindowsFilterStatus.Missing => "Filter missing",
+        WindowsFilterStatus.Incompatible => "Unverified filter",
+        WindowsFilterStatus.Installed => "Filter installed",
+        WindowsFilterStatus.Running when CanCharge => "Filter ready",
+        WindowsFilterStatus.Running when Target is null => "Filter loaded",
+        WindowsFilterStatus.Running => "Check filter",
+        _ => "Checking…"
+    };
+
+    internal string Driver => Version is null ? FilterSummary : $"libusb-win32 {Version} · {FilterSummary}";
+}
+
+public partial class MainWindow
+{
+    private enum Tone { Neutral, Information, Good, Warning, Critical }
+
+    private static string Number(int milli) => (milli / 1000m).ToString("0.0##", CultureInfo.InvariantCulture);
+    private static string Amps(int milli) => Number(milli) + " A";
+    private static Visibility VisibleIf(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
+
+    private (string Title, Tone Tone, string? Hint) Describe()
+    {
+        if (changingCharge) return ("Updating settings…", Tone.Information, null);
+        if (actionError is not null) return ("Request failed", Tone.Critical, actionError);
+        if (status.Target is null)
+        {
+            if (status.Problem is not null) return ("Check USB connection", Tone.Warning, status.Problem);
+            return ("Waiting for iPad", Tone.Neutral, "Connect one supported iPad with a USB data cable.");
+        }
+        if (status.TrialActive)
+            return ("Charging trial in progress", Tone.Information,
+                "The CLI will restore 0.5 A when the trial ends. Choose Restore to stop it now.");
+        if (!status.CanCharge)
+            return status.Filter switch
+            {
+                WindowsFilterStatus.Missing => ("Charging filter missing", Tone.Warning,
+                    "Install the libusb-win32 filter for this iPad to change its charging limit. Keep the current USB driver."),
+                WindowsFilterStatus.Installed => ("Reconnect the iPad", Tone.Warning,
+                    "Unplug the cable and reconnect it to the same USB port to load the filter."),
+                WindowsFilterStatus.Incompatible => ("Unverified charging filter", Tone.Warning,
+                    "Charging requires the tested libusb-win32 1.4.0.2 x64 filter. Check the installed version in Device details."),
+                _ => ("Check charging filter", Tone.Warning, status.Problem)
+            };
+        if (status.Request is { Trial: true })
+            return ("Trial ended without a confirmed restore", Tone.Warning, "Restore 0.5 A or reconnect the iPad.");
+        if (status.Problem is not null) return ("Check USB port", Tone.Warning, status.Problem);
+        if (status.PortLimit is null && Raised)
+            return ("Port rating unknown", Tone.Warning, "Restore 0.5 A before confirming this USB connection.");
+        if (status.PortLimit is null)
+            return ("Confirm the USB port", Tone.Warning, "Choose a limit supported by the port, cable and adapter, then confirm the rating.");
+        if (status.PortLimit < 1000)
+            return ("Standard limit only", Tone.Warning, "No higher setting fits the confirmed port rating.");
+        if (status.MicrosoftWpd || telemetry?.NeedsAppleSetup == true)
+            return (status.Request is null ? "Ready to apply a limit" : "Request sent · unverified",
+                Tone.Information, "Live readings are unavailable. You can still change the limit and check charging on the iPad.");
+        if (telemetry is null) return ("Reading the iPad…", Tone.Neutral, null);
+        if (telemetry.LimitMa is not { } actual)
+            return (status.Request is null ? "Live limit unavailable" : "Request sent · unverified",
+                Tone.Information, telemetry.Message ?? "The iPad did not report its input limit.");
+        if (actual > status.PortLimit)
+            return ("Check the reported limit", Tone.Warning, "The iPad reports a limit above the confirmed rating. Restore 0.5 A and check your connection.");
+        if (status.Request is { } sent && actual != sent.LimitMa)
+            return ("Limit not confirmed", Tone.Warning, $"Requested {Amps(sent.LimitMa)}. The iPad reports {Amps(actual)}.");
+        return actual > 500
+            ? ("Enhanced charging active", Tone.Good, null)
+            : ("Standard charging", Tone.Information, null);
+    }
+
+    internal void Render()
+    {
+        var connected = status.Target is not null;
+        DeviceText.Text = status.Device;
+        DeviceImage.IsEnabled = connected;
+        DeviceImage.Opacity = connected ? 1 : .45;
+        ConnectionText.Text = status.MicrosoftWpd ? "Connected · Microsoft WPD" : connected ? "Connected" : "Offline";
+        ConnectionDot.SetResourceReference(Shape.FillProperty, connected ? "SystemFillColorSuccessBrush" : "TextFillColorSecondaryBrush");
+        var (title, tone, hint) = Describe();
+        SummaryText.Text = title;
+        var (glyph, brush, background) = tone switch
+        {
+            Tone.Good => ("", "SystemFillColorSuccessBrush", "SystemFillColorSuccessBackgroundBrush"),
+            Tone.Warning => ("\uE7BA", "SystemFillColorCautionBrush", "SystemFillColorCautionBackgroundBrush"),
+            Tone.Critical => ("\uEA39", "SystemFillColorCriticalBrush", "SystemFillColorCriticalBackgroundBrush"),
+            Tone.Information => ("\uE946", "AccentTextFillColorPrimaryBrush", "SystemFillColorNeutralBackgroundBrush"),
+            _ => ("\uE88E", "TextFillColorSecondaryBrush", "SystemFillColorNeutralBackgroundBrush")
+        };
+        SuccessIcon.Visibility = VisibleIf(tone == Tone.Good);
+        StatusIcon.Visibility = VisibleIf(tone != Tone.Good);
+        StatusIcon.Text = glyph;
+        StatusIcon.SetResourceReference(TextBlock.ForegroundProperty, brush);
+        SummaryText.SetResourceReference(TextBlock.ForegroundProperty, brush);
+
+        // A successful host request is never evidence of the iPad's live limit.
+        var reading = telemetry?.LimitMa;
+        var fallback = reading is null && status.Request is not null;
+        var displayed = reading ?? status.Request?.LimitMa;
+        LimitLabel.Text = fallback ? "Last request" : "Reported limit";
+        ReportedLimit.Text = displayed is { } limit ? Number(limit) : "—";
+        LimitUnit.Visibility = VisibleIf(displayed.HasValue);
+        SupplyVoltage.Text = telemetry?.SupplyMv is { } mv ? Number(mv) : "—";
+        VoltageUnit.Visibility = VisibleIf(telemetry?.SupplyMv is not null);
+
+        var help = connected && (status.MicrosoftWpd || telemetry?.NeedsAppleSetup == true);
+        AppleSetupHelp.Visibility = VisibleIf(help);
+        FilterSetupHelp.Visibility = VisibleIf(connected && !status.CanCharge);
+        if (settingsError is not null) background = "SystemFillColorCriticalBackgroundBrush";
+        Notice.SetResourceReference(Border.BackgroundProperty, background);
+        var message = string.Join(Environment.NewLine, new[] { settingsError, hint }.OfType<string>());
+        MessageText.Text = message;
+        MessageText.Visibility = VisibleIf(message.Length != 0);
+        Notice.Visibility = VisibleIf(help || message.Length != 0 || FilterSetupHelp.Visibility == Visibility.Visible);
+
+        PortText.Text = status.PortLimit is { } max ? $"Port rated for {Amps(max)}" : "Port unconfirmed";
+        ControlsCard.Visibility = VisibleIf(status.CanCharge);
+        var editing = confirmationTarget is not null;
+        var busy = changingCharge || editing || status.TrialActive;
+        var rated = status.PortLimit >= Limit;
+        var canConfirm = status.CanCharge && status.Target?.PortPath is not null && !Raised;
+        Confirmation.Visibility = VisibleIf(editing);
+        ChangeRating.Visibility = VisibleIf(!busy && canConfirm && status.PortLimit is not null);
+        ConfirmPortButton.Visibility = VisibleIf(!editing && canConfirm && status.PortLimit is null);
+        ConfirmPortButton.IsEnabled = canConfirm && !busy;
+        CurrentLimit.IsEnabled = !busy && status.CanCharge && status.PortLimit is not < 1000;
+        var retry = status.Request?.LimitMa == Limit && reading.HasValue && reading != Limit;
+        EnableLabel.Text = (retry ? "Re_apply " : "_Apply ") + Amps(Limit);
+        AutomationProperties.SetName(EnableButton, EnableLabel.Text.Replace("_", ""));
+        EnableButton.Visibility = VisibleIf(!editing && !status.TrialActive && rated && (displayed != Limit || retry || actionError is not null));
+        EnableButton.IsEnabled = !busy && status.CanCharge && rated && EnableButton.Visibility == Visibility.Visible;
+        RestoreButton.Visibility = VisibleIf(!editing && (Raised || reading is null || actionError is not null || !rated && !canConfirm));
+        RestoreButton.IsEnabled = !changingCharge && status.CanCharge;
+
+        var savedHere = automatic?.Matches(status.Target) == true;
+        var canSet = status.CanCharge && status.AutomaticAllowed && status.Target is { Arrival: > 0, PortPath: not null } && rated;
+        AutomaticCheckbox.IsChecked = savedHere;
+        AutomaticCheckbox.IsEnabled = !busy && (savedHere || automatic is null && canSet);
+        ClearAutomatic.Visibility = VisibleIf(automatic is not null && !savedHere);
+        ClearAutomatic.IsEnabled = !busy;
+        AutomaticText.Text = automatic switch
+        {
+            _ when !status.AutomaticAllowed => "Unavailable on virtual or unidentified PCs.",
+            null => "",
+            { } saved when !connected => $"{Amps(saved.LimitMa)} saved for a specific iPad and port.",
+            { } saved when !savedHere => $"{Amps(saved.LimitMa)} saved for another connection.",
+            { } saved when status.Request is not null => $"{Amps(saved.LimitMa)} · Next connection only",
+            { } saved when !saved.CanApply(status) => $"{Amps(saved.LimitMa)} · Paused until the filter and port are ready.",
+            { } saved => $"{Amps(saved.LimitMa)} · This iPad and port"
+        };
+        AutomaticText.Visibility = VisibleIf(AutomaticText.Text.Length != 0);
+        FilterSummary.Text = status.FilterSummary;
+        DriverText.Text = status.Driver;
+        UsbIdText.Text = status.Target is { } target && UsbIdentity.Parse(target.InstanceId) is { } id
+            ? $"{id.Vendor:X4}:{id.Product:X4}" : "—";
+        TelemetryText.Text = status.MicrosoftWpd ? "Unavailable with Microsoft WPD" :
+            telemetry?.Message ?? (!connected ? "Waiting for iPad" : telemetry is null ? "Checking…" : "Available");
+        ModeText.Text = status.Request is { } command
+            ? $"{Amps(command.LimitMa)} at {command.SentAt.ToLocalTime():T}" + (command.Trial ? " · Trial" : "") : "None for this connection";
+        RefreshButton.IsEnabled = !busy;
+        tray?.Update(title, displayed is { } value ? $"{LimitLabel.Text} · {Amps(value)}" : status.Device,
+            RestoreButton.IsEnabled ? status.Target : null, changingCharge);
+    }
+}

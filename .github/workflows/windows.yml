@@ -24,6 +24,8 @@ jobs:
           dotnet build LegacyIpadCharge.slnx '-p:Platform=Any CPU' -warnaserror
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --no-build --project tests/LegacyIpadCharge.Tests -p:Platform=AnyCPU
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet src/LegacyIpadCharge.Gui/bin/Debug/net10.0-windows/legacy-ipad-charge-gui.dll --smoke-test
       - name: Build Windows x64 release ZIP
         shell: pwsh
         run: .\tools\Build-Release.ps1
@@ -46,6 +48,32 @@ jobs:
             throw 'Missing command-specific help for the timed trial.'
           }
           $help
+      - name: Check the standalone GUI
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'legacy-ipad-charge'
+          $isolated = Join-Path $env:RUNNER_TEMP 'legacy-ipad-charge-gui'
+          New-Item -ItemType Directory -Path $isolated -Force | Out-Null
+          $gui = Join-Path $isolated 'legacy-ipad-charge-gui.exe'
+          Copy-Item -LiteralPath (Join-Path $package 'legacy-ipad-charge-gui.exe') -Destination $gui
+          $version = & (Join-Path $package 'legacy-ipad-charge.exe') --version
+          function Test-GuiCommand([string]$Arguments, [int]$ExitCode, [string]$Contains) {
+            $stdout = Join-Path $isolated 'output.txt'
+            $process = Start-Process -FilePath $gui -ArgumentList $Arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout
+            if (!$process.WaitForExit(30000)) {
+              Stop-Process -Id $process.Id
+              throw "GUI did not exit for $Arguments"
+            }
+            if ($process.ExitCode -ne $ExitCode -or ($Contains -and !(Select-String -LiteralPath $stdout -SimpleMatch $Contains -Quiet))) {
+              throw "Unexpected GUI response for $Arguments"
+            }
+          }
+          Test-GuiCommand '--smoke-test' 0 ''
+          Test-GuiCommand '--version' 0 $version
+          Test-GuiCommand '--help' 0 'legacy-ipad-charge.exe --help'
+          Test-GuiCommand 'charge restore' 2 'No action taken'
+          Test-GuiCommand '--smoke-test extra' 2 'No action taken'
+          Test-GuiCommand '--unknown' 2 'No action taken'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: legacy-ipad-charge-windows-x64

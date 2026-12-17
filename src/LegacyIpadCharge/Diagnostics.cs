@@ -26,7 +26,7 @@ internal static class Diagnostics
     {
         writer.WriteLine("vid,pid,model_from_usb_id,location_path,port_chain,parent_hub_usb_id,speed," +
             "active_configuration,connection_status,node_kind,interface_number,service,upper_filters," +
-            "lower_filters,driver_stack,interface_class_guids,winrt_usb_restricted,started,problem_code");
+            "lower_filters,driver_stack,interface_class_guids,winrt_usb_restricted,started,problem_code,microsoft_wpd");
         foreach (var device in devices)
         foreach (var node in device.Functions.Prepend(device.Device))
         {
@@ -35,7 +35,7 @@ internal static class Diagnostics
                 device.Connection?.ActiveConfiguration, device.ConnectionStatus, node.Kind, node.InterfaceNumber,
                 node.Service, string.Join(' ', node.UpperFilters), string.Join(' ', node.LowerFilters),
                 string.Join(' ', node.DriverStack), string.Join(' ', node.InterfaceClassGuids),
-                node.WinRtUsbRestricted, node.Started, node.ProblemCode);
+                node.WinRtUsbRestricted, node.Started, node.ProblemCode, node.MicrosoftWpd);
         }
     }
 
