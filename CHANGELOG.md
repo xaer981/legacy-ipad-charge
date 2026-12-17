@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+- Install the per-device charging filter from the Windows desktop app. The app checks the libusb-win32 1.4.0.2 ZIP against a pinned SHA-256 hash and requests administrator approval for setup.
+- Follow the reconnect instructions in the window. **Device details** shows the rollback file and lets you remove a recorded installation. [Setup and recovery](docs/libusb-charge.md#install-the-device-filter)
+- The manual CLI workflow remains available. Linux charging behavior is unchanged.
+
 ## 0.3.0
 
 - Added automatic Microsoft WPD detection to Windows filter setup and charging. The GUI and CLI can change the limit without Apple software. [Windows setup](docs/libusb-charge.md#microsoft-wpd)

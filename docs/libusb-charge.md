@@ -78,7 +78,7 @@ Confirm the lowest current rating for the port, cable, and any adapter or hub at
 
 ## Verify the downloads
 
-Open PowerShell in the folder where you saved the ZIP files and check their SHA-256 hashes before extracting them.
+Check the app ZIP against the checksum published with your release. The v0.4.0 desktop installer verifies the driver ZIP automatically. For a manual check, open PowerShell in the downloads folder and run the command for each file you downloaded.
 
 ```powershell
 Get-FileHash .\libusb-win32-bin-1.4.0.2.zip -Algorithm SHA256
@@ -116,7 +116,19 @@ Use `.\legacy-ipad-charge.exe --help` to list commands and `.\legacy-ipad-charge
 
 ## Install the device filter
 
-The libusb-win32 installer needs the [Microsoft Visual C++ v14 Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe) to attach or detach the filter. If the CLI reports a missing `VCRUNTIME140.dll`, install or repair this runtime and retry. The CLI checks it before staging the driver. You can still clean up a partially staged package if no filter needs to be detached.
+Connect one supported iPad and unlock it. Check USB data with the current driver. If **Device details** already shows **Filter ready**, keep the existing installation. Both setup methods need the [Microsoft Visual C++ v14 Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe) to attach or detach the filter. If prompted about `VCRUNTIME140.dll`, install or repair the runtime and retry.
+
+### Install in the desktop app
+
+1. Open `legacy-ipad-charge-gui.exe` (v0.4.0 or later) normally. Select **Install charging filter…**. Only this action downloads the [driver ZIP from GitHub](https://github.com/mcuee/libusb-win32/releases/tag/release_1.4.0.2). The app checks its [SHA-256](#verify-the-downloads) before requesting administrator approval.
+2. Approve the Windows prompt and confirm the operation in **Charging filter setup**. The setup process checks the iPad, connection and package again, records the original driver and saves recovery files before installing the filter.
+3. When prompted, unplug the iPad, reconnect it to the same port and unlock it. Check for **Filter ready** under **Device details** and verify that USB data still works. Keep the **Filter rollback** folder intact. [Choose a limit](#windows-desktop-app)
+
+The desktop installer stores the rollback file and the files needed for offline removal under `%ProgramFiles%\Legacy iPad USB Charging\Backups\<installation-id>`. Keep these files private. A backup can contain device identifiers and an exported Apple driver package.
+
+If GitHub is unavailable on this PC, download the verified ZIP elsewhere and use the CLI. If setup reports a conflict, keep the current driver and [check the installation](#troubleshooting) before retrying.
+
+### Install from the CLI
 
 1. Download and verify both ZIPs, then extract them. Keep all files in the driver package together. [Download names and hashes](#verify-the-downloads)
 2. Connect the iPad and check USB data with its current driver. From the app folder, run `.\legacy-ipad-charge.exe devices` and verify its USB ID in the [device list](compatibility.md). The installer detects Microsoft WPD or the Apple composite driver. Keep the driver Windows already uses.
@@ -160,7 +172,7 @@ Look for `device.microsoftWpd: true` on the physical iPad, with `started: true` 
 
 ## Upgrade on Windows
 
-Upgrading from v0.2.0 or an earlier PowerShell build? Keep the original rollback file and extracted driver package. Exit any running copy of the desktop app. Extract the new ZIP into its own folder and use both executables from that folder. Connect the iPad to the same USB port and check the existing filter.
+Keep the original rollback file and extracted driver package. Exit the old desktop app from the tray. Extract the new ZIP into its own folder and use both executables from that folder. Connect the iPad to the same USB port. Look for **Filter ready** in **Device details** or run the following check.
 
 ```powershell
 .\legacy-ipad-charge.exe charge check
@@ -208,6 +220,8 @@ Compare `adapter_amperage_ma` before, during, and after the trial. Read `instant
 
 | What you see | What to do next |
 | --- | --- |
+| No install button | Connect just one listed iPad, unlock it and check the original driver. A recorded or conflicting filter installation can block a new one. Check **Device details** and the [recovery steps](#remove-the-device-filter). |
+| Setup failed or the iPad changed | Keep the rollback files. Reconnect the original iPad, inspect the current state and finish any pending removal before installing again. If Windows denied elevation, use an administrator account for setup. |
 | `devices` doesn't list the iPad | Unlock it and check that Windows recognizes it with a USB data cable. Run `devices` again with only this iPad connected. [Check the USB ID](compatibility.md) |
 | `charge check` doesn't show `PASS` | Reconnect the iPad to the same port. Check [the physical driver](#microsoft-wpd). If the problem persists, collect the error and a [read-only USB report](../README.md#help) before reinstalling. |
 | The GUI shows **Last request** or a dash | With WPD this is expected. Check charging on the iPad. [Apple setup](#apple-setup-for-live-readings) is optional for live readings. |
@@ -227,7 +241,19 @@ When run in another terminal under the same Windows account and session, it sign
 
 ## Remove the device filter
 
-[Restore 500 mA](#restore-500-ma) before removing the filter. Use an administrator terminal and the rollback file saved by the installer. Files from previous versions are supported.
+Turn off **Apply on reconnect** for this iPad. End any trial and select **Restore 0.5 A** or [restore from the CLI](#restore-500-ma) before removal. Leave the iPad connected.
+
+### Remove in the desktop app
+
+1. Open **Device details** and note the **Filter rollback** path. Select **Remove charging filter…** and approve both prompts. This detaches the filter from the recorded iPad.
+2. When prompted, unplug the iPad, reconnect it to the same port and unlock it. Select **Finish removal…** and approve the prompts again. The app checks for remaining bindings before removing the driver package, service and driver file.
+3. Verify that Windows still recognizes the iPad and USB data works. The backup folder stays on disk.
+
+If you closed the app between steps, reopen it with the original iPad connected. For an older installation without a matching journal, use the saved rollback file and the CLI.
+
+### Remove from the CLI
+
+Use an administrator terminal and the rollback file saved by the installer. Files from previous versions are supported.
 
 ```powershell
 .\legacy-ipad-charge.exe filter remove --rollback-file "C:\path\to\libusb-rollback.clixml"
@@ -235,7 +261,7 @@ When run in another terminal under the same Windows account and session, it sign
 
 If the CLI asks you to reconnect, unplug the iPad, reconnect it, and run the same command again. The CLI detaches the saved iPad's filter first. It removes the recorded package, service, and driver file after the binding is out of use. Confirm that Windows still recognizes the iPad with the original driver.
 
-If you closed the installer window, paste `%LOCALAPPDATA%\LegacyIpadCharge\Backups` into the File Explorer address bar while signed in as the account that installed the filter. Look for `libusb-rollback.clixml` inside the folder for that installation. The rollback command checks that the file matches the active installation.
+Look for `libusb-rollback.clixml` in the installation folder under `%LOCALAPPDATA%\LegacyIpadCharge\Backups` for CLI installs or `%ProgramFiles%\Legacy iPad USB Charging\Backups` for desktop installs. The rollback command checks that the file matches the active installation.
 
 ### Recover an interrupted or earlier installation
 

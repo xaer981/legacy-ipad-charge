@@ -155,6 +155,7 @@ var tests = new (string Name, Action Run)[]
     ("Manual limits and trial restore survive GUI restarts", LibusbWorkflowTests.AutomaticAfterRestore),
     ("Opening a handle rechecks the port, arrival and driver", LibusbWorkflowTests.RecheckAfterOpen),
     ("Existing rollback files and recoverable filter installation", LibusbWorkflowTests.Installation),
+    ("Desktop setup checks the connection, package and rollback target", LibusbWorkflowTests.DesktopSetup),
     ("Microsoft WPD detection, driver switch and rollback", LibusbWorkflowTests.WpdInstallation),
     ("Microsoft WPD status, trial guards and restore", LibusbWorkflowTests.WpdTrial),
     ("Microsoft WPD daily charging and shared request state", LibusbWorkflowTests.WpdDailyCharging),
@@ -169,6 +170,9 @@ var tests = new (string Name, Action Run)[]
         Equal(false, BatteryTelemetry.ValidSshHost("root@ipad@local"));
     })
 };
+
+if (args is ["--verify-filter-download"])
+    tests = [.. tests, ("Official driver ZIP with simulated Windows installation and removal", LibusbWorkflowTests.DownloadedFilter)];
 
 if (OperatingSystem.IsLinux())
     tests = [.. tests,

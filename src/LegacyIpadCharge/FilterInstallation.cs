@@ -82,22 +82,30 @@ internal sealed record FilterReceipt(string? InstallId = null, string? InstanceI
         ((char)ushort.Parse(match.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture)).ToString());
 }
 
-internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths paths, TextWriter output)
+internal enum RemovalResult { Inactive, Reconnect, Complete }
+
+internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths paths, TextWriter output,
+    ChargeRequestState? requests = null)
 {
     private readonly string installLock = Path.ChangeExtension(paths.Journal, "lock");
     private readonly string pnputil = Path.Combine(paths.SystemDirectory, "pnputil.exe");
     private readonly string serviceControl = Path.Combine(paths.SystemDirectory, "sc.exe");
     private static readonly Regex PublishedInf = new(@"\Aoem[0-9]+\.inf\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    internal void Install(string bin, bool requireWpd = false)
+    internal static bool SupportedDriver(ChargeDevice device) =>
+        device.MicrosoftWpd || Same(device.Service, "usbccgp") && IsPublishedInf(device.DriverInf);
+
+    internal void Install(string bin, bool requireWpd = false) =>
+        InstallCore(Path.GetFullPath(bin), requireWpd, null, null);
+
+    internal void InstallPackage(byte[] archive, FilterPlan expected)
     {
-        var directory = Path.GetFullPath(bin);
-        var tool = Path.Combine(directory, "amd64", "install-filter.exe");
-        var driver = Path.Combine(directory, "amd64", "libusb0.sys");
-        var inf = Path.Combine(directory, "libusb0.inf");
-        if (!system.MatchesHash(tool, LibusbFiles.ToolHash) || !system.MatchesHash(driver, LibusbFiles.DriverHash) ||
-            !system.MatchesHash(inf, LibusbFiles.InfHash))
-            throw new IOException("Use the original libusb-win32 1.4.0.2 package from the installation guide.");
+        FilterPackage.Verify(archive);
+        InstallCore(null, false, archive, expected);
+    }
+
+    private void InstallCore(string? directory, bool requireWpd, byte[]? archive, FilterPlan? expected)
+    {
         RequireFilterRuntime();
 
         using var operation = LibusbFiles.Lock(installLock);
@@ -109,16 +117,25 @@ internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths pat
             throw new IOException("An existing libusb0 installation or binding needs to be rolled back first.");
 
         var device = ChargingIpad.Select(system.Devices());
+        expected?.Verify(device, null);
         var wpd = device.MicrosoftWpd;
         if (requireWpd && !wpd)
             throw new IOException("Expected Microsoft WPD (wpdmtp.inf) on the physical iPad. No driver will be replaced.");
         if (wpd)
             output.WriteLine("Microsoft WPD detected. Windows will keep its built-in wpdmtp.inf driver.");
-        else if (!Same(device.Service, "usbccgp") || !IsPublishedInf(device.DriverInf))
+        else if (!SupportedDriver(device))
             throw new IOException("Expected Microsoft WPD or the original Apple composite USB driver on the physical iPad.");
 
         var id = Guid.NewGuid().ToString("N");
-        var backup = Path.Combine(paths.UserData, "Backups", id);
+        var backup = archive is null ? Path.Combine(paths.UserData, "Backups", id) : DesktopBackup(id);
+        if (archive is not null)
+            directory = FilterPackage.Extract(archive, backup);
+        var tool = Path.Combine(directory!, "amd64", "install-filter.exe");
+        var driver = Path.Combine(directory!, "amd64", "libusb0.sys");
+        var inf = Path.Combine(directory!, "libusb0.inf");
+        if (!system.MatchesHash(tool, LibusbFiles.ToolHash) || !system.MatchesHash(driver, LibusbFiles.DriverHash) ||
+            !system.MatchesHash(inf, LibusbFiles.InfHash))
+            throw new IOException("Use the original libusb-win32 1.4.0.2 package from the installation guide.");
         Directory.CreateDirectory(backup);
         // Windows owns wpdmtp.inf. Only third-party packages can be exported by published name.
         if (!wpd && system.Run(pnputil, "/export-driver", device.DriverInf!, backup) != 0)
@@ -139,6 +156,7 @@ internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths pat
 
         // Windows Update can switch between WPD and the Apple stack while staging libusb0.
         var current = ChargingIpad.Select(system.Devices());
+        expected?.Verify(current, null);
         if (!Same(current.InstanceId, device.InstanceId) || current.Arrival != device.Arrival ||
             !Same(current.Service, device.Service) || !Same(current.DriverInf, device.DriverInf) ||
             current.MicrosoftWpd != wpd)
@@ -151,7 +169,7 @@ internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths pat
         output.WriteLine("Filter installation requested. Reconnect the iPad and run charge check before charging.");
     }
 
-    internal void Remove(string receiptPath, string? recoverPackage)
+    internal RemovalResult Remove(string receiptPath, string? recoverPackage, FilterPlan? expected = null)
     {
         if (recoverPackage is not null && !IsPublishedInf(recoverPackage))
             throw new ArgumentException("Use an oemNN.inf name for --recover-staged-package.");
@@ -161,10 +179,17 @@ internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths pat
         if (state is null)
         {
             output.WriteLine("No active installation matches this rollback file.");
-            return;
+            return RemovalResult.Inactive;
         }
 
         using var charging = LibusbFiles.Lock(paths.ChargeLock);
+        if (expected is not null)
+        {
+            var device = ChargingIpad.Select(system.Devices());
+            expected.Verify(device, state);
+            if (expected.Step == FilterStep.Remove)
+                requests?.CheckRemoval(device);
+        }
         var package = ResolvePackage(state.LibusbInf ?? recoverPackage);
         var hasDriverFile = File.Exists(paths.DriverFile);
         if (hasDriverFile && !system.MatchesHash(paths.DriverFile, LibusbFiles.DriverHash))
@@ -183,12 +208,17 @@ internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths pat
         if (hasJournal && state.LibusbInf is null && package is not null)
             (state with { LibusbInf = package.PublishedName }).Save(paths.Journal);
 
-        if (bindings.Any(binding => binding.Kind == FilterBindingKind.Upper))
+        var attached = bindings.Any(binding => binding.Kind == FilterBindingKind.Upper);
+        if (expected is not null && attached != (expected.Step == FilterStep.Remove))
+            throw new IOException("The iPad filter binding changed. Reconnect and check the device again.");
+        if (attached)
         {
             RequireFilterRuntime();
+            if (expected is not null)
+                state = state with { FilterTool = DesktopRemovalTool(state) };
             RunFilter(state, "uninstall", "Could not detach the saved iPad filter.");
             output.WriteLine("Filter detach requested. Reconnect the iPad and run this command again to finish.");
-            return;
+            return RemovalResult.Reconnect;
         }
         if (bindings.Length > 0)
             throw new IOException("Reconnect the iPad before removing its driver files.");
@@ -207,6 +237,7 @@ internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths pat
         output.WriteLine(state.InboxInf is null
             ? $"Rollback complete. Verify Apple package {state.AppleInf} after reconnecting."
             : "Rollback complete. Windows manages wpdmtp.inf. Reconnect and verify the current driver and USB data.");
+        return RemovalResult.Complete;
     }
 
     private void RequireFilterRuntime()
@@ -275,6 +306,36 @@ internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths pat
 
     private bool MatchesPackage(DriverPackage package) =>
         IsPublishedInf(package.PublishedName) && system.MatchesHash(package.InfPath, LibusbFiles.InfHash);
+
+    private string DesktopBackup(string id)
+    {
+        var backups = Path.Combine(paths.UserData, "Backups");
+        var backup = Path.Combine(backups, id);
+        foreach (var folder in new[] { paths.UserData, backups, backup })
+            if (Directory.CreateDirectory(folder).Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("Refusing to use a linked driver backup directory.");
+        return backup;
+    }
+
+    private string DesktopRemovalTool(FilterReceipt state)
+    {
+        // Old CLI installations can point into Downloads. Never launch an elevated helper next to user files.
+        var backup = DesktopBackup(Guid.ParseExact(state.InstallId!, "N").ToString("N"));
+        var installed = Path.Combine(backup, "bin", "amd64", "install-filter.exe");
+        if (Same(state.FilterTool, installed))
+            return installed;
+        if (state.FilterTool is null || !Path.IsPathFullyQualified(state.FilterTool) ||
+            !system.MatchesHash(state.FilterTool, LibusbFiles.ToolHash))
+            throw new IOException("Keep the original driver package in its installation folder for removal.");
+        var copy = Path.Combine(backup, "install-filter.exe");
+        if (!File.Exists(copy))
+        {
+            using var source = File.OpenRead(state.FilterTool);
+            using var output = new FileStream(copy, FileMode.CreateNew, FileAccess.Write);
+            source.CopyTo(output);
+        }
+        return copy; // RunFilter verifies the protected copy before execution.
+    }
 
     private void RunFilter(FilterReceipt state, string action, string failure)
     {

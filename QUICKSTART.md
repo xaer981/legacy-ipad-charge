@@ -30,42 +30,28 @@ Connect the iPad and check that Windows recognizes it. For the first trial, conf
 > [!TIP]
 > In my setup, a **USB-A → USB-C adapter** let me use the iPad's original USB-A data cable with a higher-current USB-C port on my PC. Check the ratings of the specific port and adapter you use.
 
-### 2. Download the charging filter
+### 2. Open the Windows app
 
-Download `libusb-win32-bin-1.4.0.2.zip` from the [libusb-win32 release](https://github.com/mcuee/libusb-win32/releases/tag/release_1.4.0.2) and extract the entire ZIP. This signed filter works alongside the existing USB driver. [Verify the download](docs/libusb-charge.md#verify-the-downloads)
+Open **`legacy-ipad-charge-gui.exe`** from the extracted Windows ZIP. Connect one unlocked iPad. If **Device details** shows **Filter ready**, skip to step 4.
 
-If the filter installer reports a missing `VCRUNTIME140.dll`, install or repair the [Microsoft Visual C++ v14 Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe) and retry.
+### 3. Install the filter and reconnect
 
-### 3. Download the Windows app
+Select **Install charging filter…**. The app downloads and verifies libusb-win32 1.4.0.2. Approve the Windows administrator prompt and confirm installation for this iPad. The existing USB driver stays in place.
 
-If you opened this file from the extracted Windows ZIP, use the folder containing `legacy-ipad-charge.exe`. If you need a fresh copy, download `legacy-ipad-charge-windows-x64.zip` from [Releases](https://github.com/xaer981/legacy-ipad-charge/releases) and extract it. [Verify the download](docs/libusb-charge.md#verify-the-downloads)
+When prompted, unplug the iPad, reconnect it to the **same port** and unlock it. Wait for **Filter ready**. Keep the rollback file shown in **Device details**. [Setup help](docs/libusb-charge.md#install-the-device-filter) · [Remove the filter](docs/libusb-charge.md#remove-the-device-filter)
 
-This build includes `legacy-ipad-charge.exe` for setup and commands, and `legacy-ipad-charge-gui.exe` for the desktop app. Both use the same filter and saved port ratings.
+### 4. Apply a charging limit
 
-### 4. Install the filter and reconnect
+For the first check, select **Confirm port… → 1.0 A → Confirm rating** if your entire connection supports it. Choose **1.0 A**, select **Apply 1.0 A** and check charging and USB data. The limit stays active until you select **Restore 0.5 A** or disconnect. [Daily use](#daily-use) · [Automatic charging](docs/libusb-charge.md#windows-desktop-app)
 
-If you already installed the filter, run `.\legacy-ipad-charge.exe charge check` from the app folder. If it reports `PASS`, go to step 5. [Troubleshoot an existing filter](docs/libusb-charge.md#troubleshooting)
+For [experimental models](docs/compatibility.md), start with the timed CLI trial below.
 
-Open **PowerShell as administrator** from the Start menu. Replace the first path with the folder containing the app and the second with the `bin` folder inside the extracted driver ZIP. You can copy each path from the File Explorer address bar.
+<details>
+<summary>CLI alternative · Manual setup and a 30-second trial</summary>
 
-```powershell
-Set-Location "C:\path\to\legacy-ipad-charge"
-.\legacy-ipad-charge.exe filter install --bin "C:\path\to\libusb-win32-bin-1.4.0.2\bin"
-```
+If you skipped the desktop setup, [install the filter from the CLI](docs/libusb-charge.md#install-from-the-cli). In the app folder, open a regular PowerShell window and run `.\legacy-ipad-charge.exe charge check`. Continue when it reports `PASS`.
 
-Keep the path printed after `Rollback file:`. Unplug the iPad, reconnect it to the same USB port, and check the filter.
-
-```powershell
-.\legacy-ipad-charge.exe charge check
-```
-
-Continue when you see `PASS`. For everyday use, open the GUI or a regular PowerShell window in the app folder under your own Windows account. [Installation details](docs/libusb-charge.md#install-the-device-filter) · [If the check fails](docs/libusb-charge.md#troubleshooting)
-
-### 5. Choose the GUI or CLI
-
-**Desktop app.** Open `legacy-ipad-charge-gui.exe`. Select **Confirm port…**, choose **1.0 A** for the first check and save the rating. Click **Apply 1.0 A** and check charging on the iPad. There is no timer. Select **Restore 0.5 A** to stop. [Desktop app and automatic charging](docs/libusb-charge.md#windows-desktop-app)
-
-**CLI with a timed first test.** Save the verified 1 A limit for this USB connection. Use this option first for [experimental models](docs/compatibility.md).
+Save the verified 1 A limit for this USB connection.
 
 ```powershell
 .\legacy-ipad-charge.exe charge confirm-port --max-ma 1000
@@ -84,6 +70,8 @@ If both messages appear and charging and USB data worked during the trial, enabl
 ```
 
 Look for `ENABLE_OK`. To return to 500 mA, run `.\legacy-ipad-charge.exe charge restore`. [Set up 1.5 A or 2 A](#daily-use) · [Remove the filter](docs/libusb-charge.md#remove-the-device-filter)
+
+</details>
 
 <details>
 <summary>Optional · Show live readings in the GUI</summary>
@@ -124,7 +112,7 @@ Run this command to return to 500 mA.
 .\legacy-ipad-charge.exe charge restore
 ```
 
-When removing an active filter, unplug and reconnect the iPad when prompted, then run the same rollback command again. [Remove the filter](docs/libusb-charge.md#remove-the-device-filter)
+To uninstall, turn off **Apply on reconnect** and restore 0.5 A. Select **Device details → Remove charging filter…**. Reconnect the iPad when prompted, then select **Finish removal…**. [Removal and CLI recovery](docs/libusb-charge.md#remove-the-device-filter)
 
 ## Help
 

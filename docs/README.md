@@ -8,6 +8,7 @@
 | Set up charging for the first time | [Windows quick start](../README.md#quick-start) · [Linux quick start](linux.md#1-get-the-cli) |
 | Charge on Windows without Apple software | [Microsoft WPD in the GUI and CLI](libusb-charge.md#microsoft-wpd) · [Hardware results](compatibility.md#microsoft-wpd-in-a-windows-vm) |
 | Use the Windows desktop app | [Change the limit, set up automatic charging or minimize to the tray](libusb-charge.md#windows-desktop-app) |
+| Manage the Windows charging filter | [Install in the app](libusb-charge.md#install-the-device-filter) · [Manual setup](libusb-charge.md#install-from-the-cli) · [Remove or recover](libusb-charge.md#remove-the-device-filter) |
 | Read the input limit and voltage on Windows | [Required components](libusb-charge.md#read-power-from-the-ipad-over-usb) · [Setup with or without iTunes](libusb-charge.md#apple-setup-for-live-readings) |
 | Try a higher current or enable it for daily use | [Windows charging commands](libusb-charge.md#charging-commands) · [Linux trial and daily use](linux.md#3-try-a-higher-current) |
 | Check whether charging worked | [Stock iOS or jailbreak](#verify-charging) |

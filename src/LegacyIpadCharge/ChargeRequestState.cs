@@ -24,6 +24,15 @@ internal sealed class ChargeRequestState(string userData)
     internal bool CanApplyAutomatically(ChargeTarget target) =>
         target is { PortPath: not null, Arrival: > 0 } && ReadLast()?.Target != target;
 
+    // The CLI can change the limit while Windows is waiting for administrator approval.
+    internal void CheckRemoval(ChargeDevice device)
+    {
+        var target = new ChargeTarget(device.InstanceId.ToUpperInvariant(), ChargingIpad.WindowsPortPath(device),
+            device.Arrival, device.MicrosoftWpd);
+        if (ReadLast() is { } last && last.Target == target && (last.Pending || last.LimitMa > 500))
+            throw new IOException("Restore 0.5 A before removing the filter.");
+    }
+
     private ChargeRequest? ReadLast()
     {
         try

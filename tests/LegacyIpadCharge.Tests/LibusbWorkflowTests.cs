@@ -545,6 +545,94 @@ internal static class LibusbWorkflowTests
         Check(rig.Operations.SequenceEqual(["/export-driver", "/add-driver", "install"]));
     }
 
+    internal static void DesktopSetup()
+    {
+        using var rig = new Rig();
+        var device = WpdDevice() with { UpperFilters = [] };
+        rig.DevicesList = [device];
+        var requests = new ChargeRequestState(rig.Paths.UserData);
+        var setup = new FilterInstallation(rig, rig.Paths, TextWriter.Null, requests);
+        var plan = FilterPlan.ForDevice(device, null, true)!;
+        Check(plan.Step == FilterStep.Install && plan.RollbackFile is null);
+        Check(FilterPlan.ForDevice(device, null, false) is null);
+        Check(FilterPlan.ForDevice(device with { Service = "WinUSB" }, null, true) is null);
+        Check(FilterPlan.ForDevice(device with { Ready = false }, null, true) is null);
+        Check(FilterPlan.ForDevice(Device(), null, true) is null);
+        foreach (var other in new[] { device with { Arrival = 42 }, device with { LocationPaths = [SecondPort] },
+                     device with { InstanceId = Candidate }, device with { DriverProvider = "Other" } })
+            Fails(() => plan.Verify(other, null), "changed");
+        Fails(() => setup.InstallPackage(new byte[FilterPackage.Length], plan), "SHA-256");
+        Fails(() => setup.InstallPackage([], plan), "SHA-256");
+        Check(!File.Exists(rig.Paths.Journal) && rig.Operations.Count == 0);
+
+        setup.Install(rig.Bin);
+        var journal = FilterReceipt.Read(rig.Paths.Journal);
+        var attached = WpdDevice();
+        Check(FilterPlan.ForDevice(attached with { InstanceId = Candidate }, journal, false) is null);
+        Check(FilterPlan.ForDevice(attached, journal with { InstallId = "bad" }, false) is null);
+        var remove = FilterPlan.ForDevice(attached, journal, false)!;
+        Check(remove.Step == FilterStep.Remove && remove.RollbackFile == journal.RollbackFile);
+        rig.Bindings = [new(Ipad, FilterBindingKind.Upper), new(Ipad, FilterBindingKind.Stack)];
+        rig.Operations.Clear();
+        rig.DevicesList = [attached with { Arrival = 42 }];
+        Fails(() => setup.Remove(remove.RollbackFile!, null, remove), "changed");
+        Check(rig.Operations.Count == 0);
+        rig.DevicesList = [attached];
+        var target = new ChargeTarget(attached.InstanceId.ToUpperInvariant(), FirstPort, attached.Arrival, true);
+        requests.Record(target, 2000, trial: false);
+        Fails(() => setup.Remove(remove.RollbackFile!, null, remove), "Restore 0.5 A");
+        requests.Record(target, 500, trial: false, pending: true);
+        Fails(() => setup.Remove(remove.RollbackFile!, null, remove), "Restore 0.5 A");
+        Check(rig.Operations.Count == 0);
+        requests.Record(target, 500, trial: false);
+        Check(setup.Remove(remove.RollbackFile!, null, remove) == RemovalResult.Reconnect);
+        Check(rig.RemovalTool == Path.Combine(rig.Paths.UserData, "Backups", journal.InstallId!, "install-filter.exe"));
+        rig.DevicesList = [device];
+        var finish = FilterPlan.ForDevice(device, journal, false)!;
+        Check(finish.Step == FilterStep.Finish);
+        Fails(() => setup.Remove(finish.RollbackFile!, null, finish), "Reconnect");
+        rig.Bindings = [];
+        Check(setup.Remove(finish.RollbackFile!, null, finish) == RemovalResult.Complete);
+        Check(rig.Operations.SequenceEqual(["uninstall", "/delete-driver"]) && !File.Exists(rig.Paths.Journal));
+        Check(rig.Requests.IsEmpty);
+    }
+
+    internal static void DownloadedFilter()
+    {
+        using var client = new HttpClient { MaxResponseContentBufferSize = FilterPackage.Length };
+        var zip = FilterPackage.DownloadAsync(client, CancellationToken.None).GetAwaiter().GetResult();
+        using var rig = new Rig();
+        var device = Device() with { UpperFilters = [], Arrival = 43 };
+        var plan = FilterPlan.ForDevice(device, null, true)!;
+        var setup = new FilterInstallation(rig, rig.Paths, TextWriter.Null);
+        rig.DevicesList = [device with { Arrival = 44 }];
+        Fails(() => setup.InstallPackage(zip, plan), "changed");
+        Check(rig.Operations.Count == 0);
+        rig.DevicesList = [device];
+        setup.InstallPackage(zip, plan);
+        var state = FilterReceipt.Read(rig.Paths.Journal);
+        var bin = Path.Combine(Path.GetDirectoryName(state.RollbackFile!)!, "bin");
+        Check(state.FilterTool == Path.Combine(bin, "amd64", "install-filter.exe"));
+        Check(Digest(state.FilterTool!) == LibusbFiles.ToolHash && Digest(rig.Paths.DriverFile) == LibusbFiles.DriverHash &&
+            Digest(Path.Combine(bin, "libusb0.inf")) == LibusbFiles.InfHash);
+        Check(File.Exists(Path.Combine(bin, "libusb0.cat")) && File.Exists(Path.Combine(bin, "amd64", "libusb0.dll")) &&
+            File.Exists(Path.Combine(bin, "x86", "libusb0_x86.dll")) && Directory.GetFiles(bin, "*", SearchOption.AllDirectories).Length == 6);
+        rig.DevicesList = [device with { UpperFilters = ["libusb0"] }];
+        rig.Bindings = [new(Ipad, FilterBindingKind.Upper)];
+        var remove = FilterPlan.ForDevice(rig.DevicesList.Single(), state, false)!;
+        Check(setup.Remove(state.RollbackFile!, null, remove) == RemovalResult.Reconnect);
+        Check(rig.RemovalTool == state.FilterTool);
+        rig.DevicesList = [device with { Arrival = 45 }];
+        var finish = FilterPlan.ForDevice(rig.DevicesList.Single(), state, false)!;
+        Check(setup.Remove(state.RollbackFile!, null, finish) == RemovalResult.Complete);
+        Check(rig.Operations.SequenceEqual(["/export-driver", "/add-driver", "install", "uninstall", "/delete-driver"]));
+        zip[^1] ^= 1;
+        Fails(() => FilterPackage.Extract(zip, rig.Paths.UserData), "SHA-256");
+        Check(!File.Exists(rig.Paths.DriverFile) && rig.Requests.IsEmpty);
+
+        static string Digest(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+    }
+
     internal static void Rollback()
     {
         using var rig = new Rig();
@@ -632,6 +720,7 @@ internal static class LibusbWorkflowTests
         internal string StoreInf => Path.Combine(root, "store.inf");
         internal ConcurrentQueue<int> Requests { get; } = new();
         internal List<string> Operations { get; } = [];
+        internal string? RemovalTool { get; private set; }
         internal ChargeDevice[] DevicesList { get; set; } = [Device()];
         internal DriverPackage[] StoredPackages { get; set; } = [];
         internal FilterBinding[] Bindings { get; set; } = [];
@@ -692,6 +781,7 @@ internal static class LibusbWorkflowTests
                     Check(args[1] == "--device-id=" + receipt.InstanceId);
                     break;
                 case "uninstall":
+                    RemovalTool = executable;
                     Check(args[1] == "--device-id=" + FilterReceipt.Read(Paths.Journal).InstanceId);
                     Bindings = Bindings.Where(b => b.Kind != FilterBindingKind.Upper).ToArray();
                     break;

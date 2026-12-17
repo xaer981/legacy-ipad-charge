@@ -8,7 +8,8 @@ namespace LegacyIpadCharge.Gui;
 
 internal sealed record DeviceStatus(ChargeTarget? Target, string Device, WindowsFilterStatus? Filter = null,
     string? Version = null, bool CanCharge = false, int? PortLimit = null, ChargeRequest? Request = null,
-    string? Problem = null, bool TrialActive = false, bool AutomaticAllowed = true)
+    string? Problem = null, bool TrialActive = false, bool AutomaticAllowed = true,
+    FilterPlan? Plan = null, bool RuntimeReady = true, string? SetupProblem = null)
 {
     internal bool MicrosoftWpd => Target?.MicrosoftWpd == true;
 
@@ -36,8 +37,11 @@ public partial class MainWindow
 
     private (string Title, Tone Tone, string? Hint) Describe()
     {
+        if (setupProgress is not null) return (setupProgress, Tone.Information, null);
         if (changingCharge) return ("Updating settings…", Tone.Information, null);
         if (actionError is not null) return ("Request failed", Tone.Critical, actionError);
+        if (pendingSetup is not null && status.Target is null)
+            return ("Waiting for iPad", Tone.Information, "Reconnect the same iPad to the same USB port.");
         if (status.Target is null)
         {
             if (status.Problem is not null) return ("Check USB connection", Tone.Warning, status.Problem);
@@ -46,9 +50,17 @@ public partial class MainWindow
         if (status.TrialActive)
             return ("Charging trial in progress", Tone.Information,
                 "The CLI will restore 0.5 A when the trial ends. Choose Restore to stop it now.");
+        if (pendingSetup is not null)
+            return ("Reconnect the iPad", Tone.Information, "Unplug the cable and reconnect it to the same USB port. The app will check again.");
+        if (removalVerified == status.Target && status.Plan?.Step == FilterStep.Install)
+            return ("Filter removed", Tone.Good, "Check that USB data still works with the original driver.");
+        if (status.Plan?.Step == FilterStep.Finish)
+            return ("Finish filter removal", Tone.Information, "The filter is no longer attached. Finish removing the recorded driver package.");
         if (!status.CanCharge)
             return status.Filter switch
             {
+                WindowsFilterStatus.Missing when status.Plan?.Step == FilterStep.Install =>
+                    ("Charging filter missing", Tone.Warning, "Setup keeps your current USB driver."),
                 WindowsFilterStatus.Missing => ("Charging filter missing", Tone.Warning,
                     "Install the libusb-win32 filter for this iPad to change its charging limit. Keep the current USB driver."),
                 WindowsFilterStatus.Installed => ("Reconnect the iPad", Tone.Warning,
@@ -124,12 +136,13 @@ public partial class MainWindow
         var message = string.Join(Environment.NewLine, new[] { settingsError, hint }.OfType<string>());
         MessageText.Text = message;
         MessageText.Visibility = VisibleIf(message.Length != 0);
-        Notice.Visibility = VisibleIf(help || message.Length != 0 || FilterSetupHelp.Visibility == Visibility.Visible);
+        var setupVisible = RenderFilterSetup();
+        Notice.Visibility = VisibleIf(setupVisible || help || message.Length != 0 || FilterSetupHelp.Visibility == Visibility.Visible);
 
         PortText.Text = status.PortLimit is { } max ? $"Port rated for {Amps(max)}" : "Port unconfirmed";
         ControlsCard.Visibility = VisibleIf(status.CanCharge);
         var editing = confirmationTarget is not null;
-        var busy = changingCharge || editing || status.TrialActive;
+        var busy = changingCharge || editing || status.TrialActive || pendingSetup is not null;
         var rated = status.PortLimit >= Limit;
         var canConfirm = status.CanCharge && status.Target?.PortPath is not null && !Raised;
         Confirmation.Visibility = VisibleIf(editing);

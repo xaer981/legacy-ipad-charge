@@ -61,6 +61,12 @@ The first public release used PowerShell for charging tests. On the same iPad, a
 
 ## Filter installation and rollback
 
+**v0.4.0 desktop setup.** On 17 December 2026, two runs used a physical iPad 2 GSM in a Windows 11 x64 VM (build 26100) with Microsoft WPD and no Apple software. The desktop app downloaded and verified libusb-win32 1.4.0.2, saved a rollback file and installed the filter. After USB passthrough was disconnected and restored, the app showed **Filter ready**. Removal finished offline. Windows still listed **Internal Storage** after removal.
+
+**User Account Control (UAC).** In the second run, a local administrator started the app without elevation. All six checks passed. Windows asked for approval to install, detach and finish removal. Each prompt was declined first, then approved on retry. Declining installation left the filter absent. Declining detachment left `charge check` passing. After declining cleanup, reopening the app still offered **Finish removal**. Approving it removed the package and service and cleared the active rollback record.
+
+These runs kept the reported input limit at 500 mA. They did not cover elevation with another account's credentials, Windows 10 or file transfers.
+
 The `v0.1.0` ZIP was tested from the stock Apple stack. `filter install` created a rollback file. After reconnecting the iPad, `charge check` reported `PASS`.
 
 `filter remove` detached the filter. After reconnecting, a second invocation removed the package, service, driver file, and installation journal. Windows kept Apple USB 538.0.0.0, File Explorer opened the iPad's storage, and `ioreg` reported 500 mA.

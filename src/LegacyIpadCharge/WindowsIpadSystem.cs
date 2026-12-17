@@ -12,7 +12,7 @@ namespace LegacyIpadCharge;
 internal enum WindowsFilterStatus { Missing, Installed, Running, Incompatible }
 
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsIpadSystem(ChargingPaths paths) : IChargeHardware, IFilterSystem
+internal sealed class WindowsIpadSystem(ChargingPaths paths, bool hideTools = false) : IChargeHardware, IFilterSystem
 {
     private readonly string windows = Path.GetDirectoryName(paths.SystemDirectory)!;
 
@@ -188,7 +188,10 @@ internal sealed class WindowsIpadSystem(ChargingPaths paths) : IChargeHardware, 
 
     public int Run(string executable, params string[] arguments)
     {
-        var info = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = paths.SystemDirectory };
+        var info = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false, WorkingDirectory = paths.SystemDirectory, CreateNoWindow = hideTools
+        };
         foreach (var argument in arguments)
             info.ArgumentList.Add(argument);
         using var process = Process.Start(info) ?? throw new IOException($"Could not start {Path.GetFileName(executable)}.");

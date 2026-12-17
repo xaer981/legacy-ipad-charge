@@ -65,9 +65,19 @@
                 <Border x:Name="Notice" Style="{StaticResource Card}" Padding="14,11" Visibility="Collapsed">
                     <StackPanel>
                         <TextBlock x:Name="MessageText" TextWrapping="Wrap" FontSize="13" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock x:Name="SetupMessage" TextWrapping="Wrap" FontSize="13" Visibility="Collapsed"
+                                   AutomationProperties.LiveSetting="Polite" />
+                        <ProgressBar x:Name="SetupProgress" IsIndeterminate="True" Height="4" Visibility="Collapsed"
+                                     Margin="0,10,0,4" AutomationProperties.Name="Charging filter setup" />
+                        <TextBlock x:Name="RuntimeHelp" TextWrapping="Wrap" FontSize="13" Visibility="Collapsed" Margin="0,5,0,0">
+                            Install or repair the <Hyperlink NavigateUri="https://aka.ms/vc14/vc_redist.x64.exe"
+                                RequestNavigate="OpenHelpLink">Microsoft Visual C++ Redistributable (x64)</Hyperlink>, then retry.
+                        </TextBlock>
+                        <Button x:Name="SetupButton" Click="ManageFilterClicked" Margin="0,10,0,4" HorizontalAlignment="Left"
+                                Style="{DynamicResource AccentButtonStyle}" Content="Install charging filter…" Visibility="Collapsed" />
                         <TextBlock x:Name="FilterSetupHelp" TextWrapping="Wrap" Margin="0,5,0,0" Visibility="Collapsed">
                             <Hyperlink NavigateUri="https://github.com/xaer981/legacy-ipad-charge/blob/main/docs/libusb-charge.md#install-the-device-filter"
-                                       RequestNavigate="OpenHelpLink">How to install the filter</Hyperlink>
+                                       RequestNavigate="OpenHelpLink">Filter setup and troubleshooting</Hyperlink>
                         </TextBlock>
                         <Expander x:Name="AppleSetupHelp" Header="Optional · Live readings with Apple software" Margin="0,8,0,0"
                                   HorizontalContentAlignment="Stretch" Visibility="Collapsed">
@@ -203,6 +213,14 @@
                             <TextBlock x:Name="TelemetryText" Grid.Row="2" Grid.Column="1" />
                             <TextBlock x:Name="ModeText" Grid.Row="3" Grid.Column="1" />
                         </Grid>
+                        <StackPanel x:Name="FilterDetails" Margin="0,12,0,0" Visibility="Collapsed">
+                            <TextBlock FontWeight="SemiBold" Text="Filter rollback" />
+                            <TextBox x:Name="RollbackPath" IsReadOnly="True" TextWrapping="Wrap" FontSize="12"
+                                     Margin="0,6,0,4" AutomationProperties.Name="Rollback file" />
+                            <TextBlock x:Name="RemovalHint" TextWrapping="Wrap" FontSize="13" Margin="0,2,0,6" />
+                            <Button x:Name="RemoveFilterButton" Click="ManageFilterClicked" HorizontalAlignment="Left"
+                                    Content="Remove charging filter…" Visibility="Collapsed" />
+                        </StackPanel>
                         <DockPanel Margin="0,12,0,0">
                             <Button x:Name="RefreshButton" Content="Re_fresh" DockPanel.Dock="Right" Click="RefreshClicked" />
                             <Button x:Name="ChangeRating" Content="Change port rating…" DockPanel.Dock="Right"
