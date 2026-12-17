@@ -149,6 +149,94 @@ internal static class GuiSmokeTest
             window.ReportedLimit.Text == "—", "disconnected");
         window.Page.Measure(new Size(570, double.PositiveInfinity));
         Check(!window.IsLoaded && window.Icon is not null, "standalone resources");
+        CheckSetup(window, wpd, wpdTarget);
+        CheckSession();
+    }
+
+    private static void CheckSession()
+    {
+        var nonce = Guid.NewGuid();
+        var plan = new FilterPlan(FilterStep.Remove, new string('A', 64), "rollback.clixml");
+        using var shared = FilterWorker.CreateSession(nonce, plan, null);
+        Check(FilterWorker.ReadSession(nonce, plan) is null, "removal session");
+        try
+        {
+            FilterWorker.ReadSession(nonce, plan with { Key = new string('B', 64) });
+            throw new InvalidOperationException("Accepted a different device after elevation.");
+        }
+        catch (IOException error) when (error.Message.Contains("changed")) { }
+        var install = new FilterPlan(FilterStep.Install, new string('C', 64), null);
+        var id = Guid.NewGuid();
+        using var damaged = FilterWorker.CreateSession(id, install, new byte[FilterPackage.Length]);
+        try
+        {
+            FilterWorker.ReadSession(id, install);
+            throw new InvalidOperationException("Accepted a corrupted driver package.");
+        }
+        catch (IOException error) when (error.Message.Contains("SHA-256")) { }
+    }
+
+    private static void CheckSetup(MainWindow window, DeviceStatus ready, ChargeTarget target)
+    {
+        var missing = ready with
+        {
+            Filter = WindowsFilterStatus.Missing, CanCharge = false, Plan = new(FilterStep.Install, "mock", null)
+        };
+        window.SetStatus(missing);
+        window.Render();
+        Check(window.SetupButton.Visibility == Visibility.Visible && window.SetupButton.IsEnabled &&
+            window.SetupMessage.Text.Contains("SHA-256") && !window.EnableButton.IsEnabled, "offer filter setup");
+        window.SetupCanceled(FilterStep.Install);
+        window.Render();
+        Check(window.SetupMessage.Text.Contains("Filter installation canceled.") && window.SetupButton.IsEnabled,
+            "retry canceled installation");
+        window.SetStatus(missing with { RuntimeReady = false });
+        window.Render();
+        Check(!window.SetupButton.IsEnabled && window.RuntimeHelp.Visibility == Visibility.Visible, "runtime required");
+        window.WaitForReconnect(target, SetupResult.Installed);
+        window.SetStatus(missing with { Filter = WindowsFilterStatus.Installed, Plan = null });
+        window.Render();
+        Check(window.SummaryText.Text == "Reconnect the iPad" && !window.SetupButton.IsEnabled, "wait for setup");
+        window.SetStatus(new(null, "No iPad connected"));
+        window.Render();
+        Check(window.SummaryText.Text == "Waiting for iPad", "setup offline");
+        var next = target with { Arrival = 2 };
+        var installed = ready with { Target = next, Plan = new(FilterStep.Remove, "mock", "rollback.clixml") };
+        window.SetStatus(installed);
+        window.Render();
+        Check(window.SetupMessage.Text.Contains("Filter ready") && window.RollbackPath.Text == "rollback.clixml" &&
+            !window.RemoveFilterButton.IsEnabled, "restore first without telemetry");
+        window.SetStatus(installed with { Request = new(next, 2000, false, DateTimeOffset.UtcNow) });
+        window.Render();
+        Check(!window.RemoveFilterButton.IsEnabled && window.RemovalHint.Text.Contains("Restore"), "active charging");
+        window.SetStatus(installed with { Request = new(next, 500, false, DateTimeOffset.UtcNow) });
+        window.Render();
+        Check(window.RemoveFilterButton.IsEnabled, "remove after restore");
+        window.SetupCanceled(FilterStep.Remove);
+        window.Render();
+        Check(window.SetupMessage.Text == "Filter removal canceled." && window.RemoveFilterButton.IsEnabled,
+            "retry canceled removal");
+        window.WaitForReconnect(next, SetupResult.Detached);
+        var finishing = installed with { CanCharge = false, Plan = new(FilterStep.Finish, "mock", "rollback.clixml") };
+        window.SetStatus(finishing);
+        window.Render();
+        Check(!window.SetupButton.IsEnabled && !window.RemoveFilterButton.IsEnabled, "do not remove a loaded filter");
+        window.SetStatus(finishing with { Target = next with { Arrival = 3 } });
+        window.Render();
+        Check(window.SetupButton.IsEnabled && window.SetupButton.Content.ToString() == "Finish removal…",
+            "finish removal after replug");
+        window.SetupCanceled(FilterStep.Finish);
+        window.Render();
+        Check(window.SetupMessage.Text.Contains("Cleanup canceled. Select Finish removal") && window.SetupButton.IsEnabled,
+            "resume canceled cleanup");
+        var reconnected = next with { Arrival = 3 };
+        window.CheckRemoval(reconnected, missing with { Target = reconnected });
+        window.Render();
+        Check(window.SummaryText.Text == "Filter removed" && !window.EnableButton.IsEnabled, "verified removal");
+        window.SetStatus(missing with { Plan = null });
+        window.Render();
+        Check(!window.SetupButton.IsEnabled && !window.RemoveFilterButton.IsEnabled &&
+            window.FilterDetails.Visibility == Visibility.Collapsed, "unmanaged installation");
     }
 
     private static void CheckKey(Control control, string key, string name)

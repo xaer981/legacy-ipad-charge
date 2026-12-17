@@ -18,6 +18,7 @@ public partial class MainWindow : Window
 {
     private readonly DesktopSettings settings;
     private readonly WindowsIpadSystem hardware;
+    private readonly ChargingPaths paths;
     private readonly ChargeCommands charge;
     private readonly WindowsChargeCoordination coordination;
     private bool automaticAllowed;
@@ -48,7 +49,7 @@ public partial class MainWindow : Window
             if (e.NewSize.Height > e.PreviousSize.Height)
                 FitToScreen();
         };
-        var paths = new ChargingPaths(Environment.SystemDirectory,
+        paths = new ChargingPaths(Environment.SystemDirectory,
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LegacyIpadCharge"),
             Path.GetTempPath());
         settings = new DesktopSettings(paths.UserData);
@@ -155,7 +156,7 @@ public partial class MainWindow : Window
                 await ExecuteAsync(target, action);
 
             SetStatus(await Task.Run(ReadStatus));
-            if (!changingCharge && status.Target is { } attached &&
+            if (!changingCharge && pendingSetup is null && status.Target is { } attached &&
                 automatic is { } saved && saved.CanApply(status) &&
                 lastAutoAttempt != attached && IsLoaded)
             {
@@ -182,6 +183,7 @@ public partial class MainWindow : Window
 
     private async Task ExecuteAsync(ChargeTarget target, Action<ChargeTarget> action)
     {
+        setupFeedback = null;
         lastAutoAttempt = target;
         chargeErrors.GetStringBuilder().Clear();
         actionError = null;
@@ -247,8 +249,23 @@ public partial class MainWindow : Window
             trialActive = false;
             problem = "A charging operation is finishing. Checking again shortly.";
         }
+        FilterPlan? plan = null;
+        string? setupProblem = null;
+        var runtime = true;
+        try
+        {
+            plan = FilterWorker.Inspect(ipad, paths.Journal, filter);
+            if (plan?.Step is FilterStep.Install or FilterStep.Remove)
+                runtime = hardware.HasFilterRuntime();
+            if (plan is null && !canCharge && !trialActive && filter == WindowsFilterStatus.Missing)
+                setupProblem = "Check the current USB driver and any existing installation before installing the filter.";
+        }
+        catch (Exception error) when (ExpectedFailure(error) || error is System.Xml.XmlException or ArgumentException)
+        {
+            setupProblem = $"Cannot read filter setup information. {error.Message}";
+        }
         return new(target, name, filter, version, canCharge || trialActive, rating,
-            request, problem, trialActive, automaticAllowed);
+            request, problem, trialActive, automaticAllowed, plan, runtime, setupProblem);
     }
 
     internal void SetStatus(DeviceStatus next)
@@ -263,6 +280,9 @@ public partial class MainWindow : Window
                 actionError = null;
             if (changed)
             {
+                removalVerified = null;
+                if (pendingSetup is null)
+                    setupFeedback = null;
                 AppleSetupHelp.IsExpanded = false;
                 Page.ScrollToTop();
             }
@@ -271,6 +291,7 @@ public partial class MainWindow : Window
         if (!next.CanCharge || next.TrialActive || ratingChanged)
             confirmationTarget = null;
         status = next;
+        UpdateSetup(next);
         var requested = newRequest && next.Request is { LimitMa: > 500 } request ? request.LimitMa : (int?)null;
         if (changed || ratingChanged || requested.HasValue)
         {
@@ -411,6 +432,7 @@ public partial class MainWindow : Window
         var expand = Details.Visibility != Visibility.Visible;
         Details.Visibility = VisibleIf(expand);
         DetailsArrow.Text = expand ? "\uE70E" : "\uE70D";
+        Render();
         if (expand)
             Details.BringIntoView();
     }

@@ -13,6 +13,11 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args is [FilterWorker.Argument, var session] && Guid.TryParseExact(session, "N", out var nonce))
+        {
+            Shutdown((int)FilterWorker.Run(nonce));
+            return;
+        }
         if (e.Args is [AppleUsbTelemetry.WorkerArgument])
         {
             Shutdown(AppleUsbTelemetry.RunWorker());
