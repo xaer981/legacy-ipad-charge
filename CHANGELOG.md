@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.0
 
 - Install the per-device charging filter from the Windows desktop app. The app checks the libusb-win32 1.4.0.2 ZIP against a pinned SHA-256 hash and requests administrator approval for setup.
 - Follow the reconnect instructions in the window. **Device details** shows the rollback file and lets you remove a recorded installation. [Setup and recovery](docs/libusb-charge.md#install-the-device-filter)
