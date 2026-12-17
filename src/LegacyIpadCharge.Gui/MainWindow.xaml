@@ -1,0 +1,224 @@
+<Window x:Class="LegacyIpadCharge.Gui.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Legacy iPad USB Charging" Icon="Charge.ico" Width="590" SizeToContent="Height"
+        ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
+        Background="{DynamicResource ApplicationBackgroundBrush}" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <ResourceDictionary Source="FluentResources.xaml" />
+    </Window.Resources>
+    <Grid>
+        <Grid.Background>
+            <LinearGradientBrush EndPoint="1,1">
+                <GradientStop Color="#136490FF" Offset="0" />
+                <GradientStop Color="#077C8FB8" Offset=".65" />
+                <GradientStop Color="#11785EFE" Offset="1" />
+            </LinearGradientBrush>
+        </Grid.Background>
+        <ScrollViewer x:Name="Page" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="20,12,20,10">
+                <Grid Margin="10,0,8,7">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ContentControl x:Name="DeviceImage" Content="{StaticResource Tablet}" IsEnabled="False"
+                                    Focusable="False" Margin="0,0,28,0" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <WrapPanel>
+                            <TextBlock x:Name="DeviceText" FontSize="21" FontWeight="SemiBold" Text="Checking USB…" />
+                            <StackPanel Orientation="Horizontal" Margin="12,3,0,0" VerticalAlignment="Center">
+                                <Ellipse x:Name="ConnectionDot" Width="7" Height="7" Margin="0,0,6,0" />
+                                <TextBlock x:Name="ConnectionText" Style="{StaticResource Caption}" />
+                            </StackPanel>
+                        </WrapPanel>
+                        <DockPanel Margin="0,9,0,16">
+                            <Grid x:Name="SuccessIcon" Width="16" Height="16" Margin="0,0,6,0" Visibility="Collapsed">
+                                <Ellipse Fill="{DynamicResource SystemFillColorSuccessBrush}" />
+                                <Path Data="M4 8 L7 11 L12 5.5" Stroke="{DynamicResource ApplicationBackgroundBrush}"
+                                      StrokeThickness="1.7" StrokeLineJoin="Round" />
+                            </Grid>
+                            <TextBlock x:Name="StatusIcon" Style="{StaticResource Glyph}" Margin="0,0,6,0" />
+                            <TextBlock x:Name="SummaryText" FontWeight="SemiBold" TextWrapping="Wrap"
+                                       AutomationProperties.LiveSetting="Polite" />
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="ReportedLimit" Style="{StaticResource Number}" Text="—" />
+                                    <TextBlock x:Name="LimitUnit" Style="{StaticResource Unit}" Text="A" />
+                                </StackPanel>
+                                <TextBlock x:Name="LimitLabel" Style="{StaticResource Caption}" Text="Reported limit" />
+                            </StackPanel>
+                            <Border Width="1" Margin="26,3" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="SupplyVoltage" Style="{StaticResource Number}" Text="—" />
+                                    <TextBlock x:Name="VoltageUnit" Style="{StaticResource Unit}" Text="V" />
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Caption}" Text="USB voltage" />
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+                <Border x:Name="Notice" Style="{StaticResource Card}" Padding="14,11" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="MessageText" TextWrapping="Wrap" FontSize="13" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock x:Name="FilterSetupHelp" TextWrapping="Wrap" Margin="0,5,0,0" Visibility="Collapsed">
+                            <Hyperlink NavigateUri="https://github.com/xaer981/legacy-ipad-charge/blob/main/docs/libusb-charge.md#install-the-device-filter"
+                                       RequestNavigate="OpenHelpLink">How to install the filter</Hyperlink>
+                        </TextBlock>
+                        <Expander x:Name="AppleSetupHelp" Header="Optional · Live readings with Apple software" Margin="0,8,0,0"
+                                  HorizontalContentAlignment="Stretch" Visibility="Collapsed">
+                            <TextBlock TextWrapping="Wrap" FontSize="13">
+                                Live limit and voltage readings need the Apple USB driver and Apple Mobile Device Support. You can change the limit with Microsoft WPD and the charging filter.
+                                <LineBreak />
+                                Use <Hyperlink NavigateUri="https://www.apple.com/itunes/" RequestNavigate="OpenHelpLink">desktop iTunes for Windows (64-bit)</Hyperlink> or install Apple Mobile Device Support separately.
+                                <LineBreak />
+                                <Bold>Tip</Bold> · To skip iTunes, open iTunes64Setup.exe in 7-Zip, extract AppleMobileDeviceSupport64.msi and install only that MSI.
+                                <LineBreak />
+                                Reconnect the iPad, unlock it and confirm trust if prompted. Check the filter again after a driver change.
+                            </TextBlock>
+                        </Expander>
+                    </StackPanel>
+                </Border>
+                <Border x:Name="ControlsCard" Style="{StaticResource Card}" Padding="16,14" Visibility="Collapsed">
+                    <DockPanel>
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE945;" />
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ComboBox x:Name="CurrentLimit" Width="85" SelectedIndex="2" FontSize="13" VerticalContentAlignment="Center"
+                                      AutomationProperties.Name="Requested charging limit" SelectionChanged="LimitChanged">
+                                <ComboBoxItem Content="1.0 A" Tag="1000" />
+                                <ComboBoxItem Content="1.5 A" Tag="1500" />
+                                <ComboBoxItem Content="2.0 A" Tag="2000" />
+                            </ComboBox>
+                            <Button x:Name="ConfirmPortButton" Click="ConfirmPortClicked" Margin="8,0,0,0" AutomationProperties.Name="Confirm port…"
+                                    Style="{DynamicResource AccentButtonStyle}" FontSize="13" IsEnabled="False" Visibility="Collapsed">
+                                <AccessText Text="_Confirm port…" />
+                            </Button>
+                            <Button x:Name="EnableButton" Click="EnableClicked" Margin="8,0,0,0"
+                                    Style="{DynamicResource AccentButtonStyle}" FontSize="13" IsEnabled="False" Visibility="Collapsed">
+                                <AccessText x:Name="EnableLabel" />
+                            </Button>
+                            <Button x:Name="RestoreButton" Click="RestoreClicked" Margin="8,0,0,0" FontSize="13" IsEnabled="False"
+                                    AutomationProperties.Name="Restore 0.5 A">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Glyph}" Margin="0,0,6,0" Text="&#xE7A7;" FontSize="14" />
+                                    <AccessText Text="_Restore 0.5 A" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,5,0">
+                            <TextBlock FontWeight="SemiBold" Text="Charging limit" />
+                            <TextBlock x:Name="PortText" Style="{StaticResource Caption}" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <Border x:Name="Confirmation" Style="{StaticResource Card}" Padding="15,12" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock FontWeight="SemiBold" Text="Confirm this USB connection" />
+                        <TextBlock TextWrapping="Wrap" Margin="0,4,0,10" FontSize="13"
+                                   Text="Check the maximum current supported by the port, cable and any adapter at 5 V with USB data. Windows cannot verify this rating." />
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="CancelRating" Content="Cancel" Click="CancelRatingClicked" />
+                                <Button x:Name="SaveRating" Content="Confirm rating" Click="SaveRatingClicked" Margin="8,0,0,0"
+                                        Style="{DynamicResource AccentButtonStyle}" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Verified limit" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <ComboBox x:Name="VerifiedLimit" Width="88" AutomationProperties.Name="Verified USB path rating">
+                                    <ComboBoxItem Content="1.0 A" Tag="1000" />
+                                    <ComboBoxItem Content="1.5 A" Tag="1500" />
+                                    <ComboBoxItem Content="2.0 A" Tag="2000" />
+                                </ComboBox>
+                            </StackPanel>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <CheckBox x:Name="StartupCheckbox" Style="{StaticResource Switch}" Click="StartupClicked"
+                                  AutomationProperties.Name="Start with Windows">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M0 0 H7 V7 H0 Z M9 0 H16 V7 H9 Z M0 9 H7 V16 H0 Z M9 9 H16 V16 H9 Z"
+                                      Fill="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" Margin="0,0,13,0" />
+                                <AccessText Text="_Start with Windows" />
+                            </StackPanel>
+                        </CheckBox>
+                        <Border Height="1" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+                        <CheckBox x:Name="AutomaticCheckbox" Style="{StaticResource Switch}" IsEnabled="False" Click="AutomaticClicked"
+                                  AutomationProperties.Name="Apply on reconnect">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE8EE;" />
+                                <StackPanel>
+                                    <AccessText Text="Apply on reco_nnect" />
+                                    <TextBlock x:Name="AutomaticText" Style="{StaticResource Caption}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </CheckBox>
+                        <Button x:Name="ClearAutomatic" Margin="45,0,0,10" HorizontalAlignment="Left" Visibility="Collapsed"
+                                Click="ClearAutomaticClicked" Content="Clear saved setting" />
+                    </StackPanel>
+                </Border>
+                <Button x:Name="DetailsButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        Background="Transparent" BorderThickness="0" Padding="16,9" Margin="0,9,0,0" Click="DetailsClicked"
+                        AutomationProperties.Name="Device details"
+                        Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                    <DockPanel>
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xEA18;" />
+                        <TextBlock x:Name="DetailsArrow" Style="{StaticResource Glyph}" FontSize="12" DockPanel.Dock="Right"
+                                   Text="&#xE70D;" Margin="12,0,0,0" />
+                        <TextBlock x:Name="FilterSummary" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center" />
+                        <AccessText Text="_Device details" FontSize="13" />
+                    </DockPanel>
+                </Button>
+                <Border x:Name="Details" Style="{StaticResource Card}" Padding="16,12" Margin="0,3" Visibility="Collapsed">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="175" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.Resources>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Margin" Value="0,4" />
+                                    <Setter Property="FontSize" Value="13" />
+                                    <Setter Property="TextWrapping" Value="Wrap" />
+                                </Style>
+                            </Grid.Resources>
+                            <TextBlock Text="USB ID" />
+                            <TextBlock Text="Charging filter" Grid.Row="1" />
+                            <TextBlock Text="Apple USB readings" Grid.Row="2" />
+                            <TextBlock Text="Last successful request" Grid.Row="3" />
+                            <TextBlock x:Name="UsbIdText" Grid.Column="1" />
+                            <TextBlock x:Name="DriverText" Grid.Row="1" Grid.Column="1" />
+                            <TextBlock x:Name="TelemetryText" Grid.Row="2" Grid.Column="1" />
+                            <TextBlock x:Name="ModeText" Grid.Row="3" Grid.Column="1" />
+                        </Grid>
+                        <DockPanel Margin="0,12,0,0">
+                            <Button x:Name="RefreshButton" Content="Re_fresh" DockPanel.Dock="Right" Click="RefreshClicked" />
+                            <Button x:Name="ChangeRating" Content="Change port rating…" DockPanel.Dock="Right"
+                                    Click="ConfirmPortClicked" Margin="0,0,8,0" Visibility="Collapsed" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Theme" VerticalAlignment="Center" FontSize="13" Margin="0,0,8,0" />
+                                <ComboBox x:Name="Appearance" SelectedIndex="0" Width="112" AutomationProperties.Name="Theme">
+                                    <ComboBoxItem Content="System" />
+                                    <ComboBoxItem Content="Light" />
+                                    <ComboBoxItem Content="Dark" />
+                                </ComboBox>
+                            </StackPanel>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Window>

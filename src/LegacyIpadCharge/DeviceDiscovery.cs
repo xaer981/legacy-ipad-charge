@@ -27,7 +27,7 @@ internal readonly record struct UsbIdentity(ushort Vendor, ushort Product, byte?
 
 internal sealed record DeviceNode(string Kind, int? InterfaceNumber, string? Service,
     string[] UpperFilters, string[] LowerFilters, string[] DriverStack, Guid[] InterfaceClassGuids,
-    bool? WinRtUsbRestricted, bool? Started, uint? ProblemCode);
+    bool? WinRtUsbRestricted, bool? Started, uint? ProblemCode, bool MicrosoftWpd = false);
 
 internal sealed record UsbDevice(string Vid, string Pid, string? ModelFromUsbId, string? LocationPath,
     int[] PortChain, string? ParentHubUsbId, HubConnection? Connection, string? ConnectionStatus,
@@ -38,6 +38,7 @@ internal static class DeviceDiscovery
     private static readonly Guid UsbHubClass = new("f18a0e88-c30c-11d0-8815-00a0c906bed8");
     private static readonly Guid WinRtUsbClass = new("dee824ef-729b-4a0e-9c14-b7117d33a817");
     internal static readonly Guid DeviceProperties = new("a45c254e-df1c-4efd-8020-67d146a850e0");
+    internal static readonly Guid DriverProperties = new("a8b865dd-2e3d-4094-ad97-e593a70c75d6");
     private static readonly Guid TopologyProperties = new("4340a6c5-93fa-4706-972c-7b648008a5a7");
     internal static readonly Guid StackProperties = new("540b947e-8b40-45bc-a8a2-6a0b894cbda2");
     private static readonly Regex UsbLocation = new(
@@ -97,14 +98,16 @@ internal static class DeviceDiscovery
         var presentClasses = classes.Where(guid => ConfigurationManager.HasInterface(guid, id)).ToArray();
         var winRtPaths = presentClasses.Contains(WinRtUsbClass)
             ? ConfigurationManager.InterfacePaths(WinRtUsbClass, id) : [];
-        return new DeviceNode(number is null ? "physical" : "function", number,
-            DriverName(ConfigurationManager.StringProperty(devInst, DeviceProperties, 6)),
+        var service = DriverName(ConfigurationManager.StringProperty(devInst, DeviceProperties, 6));
+        return new DeviceNode(number is null ? "physical" : "function", number, service,
             DriverNames(ConfigurationManager.StringsProperty(devInst, DeviceProperties, 19)),
             DriverNames(ConfigurationManager.StringsProperty(devInst, DeviceProperties, 20)),
             DriverNames(ConfigurationManager.StringsProperty(devInst, StackProperties, 14)),
             presentClasses,
             winRtPaths.Length == 1 ? ConfigurationManager.InterfaceRestricted(winRtPaths[0]) : null,
-            started, problem);
+            started, problem, number is null && ChargingIpad.IsMicrosoftWpd(id, service,
+                ConfigurationManager.StringProperty(devInst, DriverProperties, 5),
+                ConfigurationManager.StringProperty(devInst, DriverProperties, 9)));
     }
 
     private static string? DriverName(string? name)
@@ -122,6 +125,7 @@ internal static class DeviceDiscovery
 
 internal static class ConfigurationManager
 {
+    private static readonly PropertyKey LastArrivalDate = new(new Guid("83da6326-97a6-4088-9453-a1923f573b29"), 102);
     private const uint UsbEnumerator = 0x1;
     private const uint PresentDevices = 0x100;
     private const uint PhantomDevice = 0x1;
@@ -133,6 +137,7 @@ internal static class ConfigurationManager
     private const uint StringType = 0x12;
     private const uint StringListType = 0x2012;
     private const uint BooleanType = 0x11;
+    private const uint FileTimeType = 0x10;
     private const uint DeviceStarted = 0x08;
     private const uint DeviceHasProblem = 0x400;
     private const string Library = "cfgmgr32.dll";
@@ -174,6 +179,17 @@ internal static class ConfigurationManager
 
     internal static string[] StringsProperty(uint instance, Guid guid, uint property) =>
         MultiString(ReadProperty(instance, new PropertyKey(guid, property), StringListType) ?? "");
+
+    internal static long? Arrival(uint instance)
+    {
+        var buffer = new byte[sizeof(long)];
+        uint size = sizeof(long);
+        if (CM_Get_DevNode_PropertyW(instance, in LastArrivalDate, out var type, buffer, ref size, 0) != 0 ||
+            type != FileTimeType || size != buffer.Length)
+            return null;
+        var arrival = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(buffer);
+        return arrival > 0 ? arrival : null;
+    }
 
     private static string? ReadProperty(uint instance, PropertyKey key, uint expectedType)
     {

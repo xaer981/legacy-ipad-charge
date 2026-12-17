@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- Added automatic Microsoft WPD detection to Windows filter setup and charging. The GUI and CLI can change the limit without Apple software. [Windows setup](docs/libusb-charge.md#microsoft-wpd)
+- Added Windows desktop controls for port confirmation, daily charging, restore and optional charging on reconnect. Live USB readings require Apple software. Without them the GUI labels the last successful request as unverified.
+- Added Windows startup, tray controls and [keyboard shortcuts](docs/libusb-charge.md#windows-desktop-app). Run the GUI without arguments. CLI commands go to `legacy-ipad-charge.exe`.
+- Choose the [light or dark theme](README.md#windows-desktop-app), or follow the Windows setting.
+- The GUI shows an active CLI trial and can stop it. A manual limit or a restore takes priority over automatic charging until the iPad reconnects. Detected Windows guests allow manual use only.
+- Recheck the USB path and device after opening the charging handle and before raising the limit.
+- Verified 1 A and 2 A CLI trials and a manual 1 A GUI check with Microsoft WPD in a Windows 11 VM. Native Windows WPD and native Linux charging still need hardware testing. [Measurements and limitations](docs/compatibility.md#microsoft-wpd-in-a-windows-vm)
+- Verified manual and automatic 2 A requests on an iPad with Apple USB, including restore, reconnect, GUI restart and timed CLI trials. [Desktop app results](docs/compatibility.md#windows-desktop-app-and-cli)
+
 ## 0.2.0
 
 - Added a Linux x64 CLI using the system `libusb-1.0` with the same charging and telemetry commands as Windows. The packaged CLI requires an identifiable native USB path to request more current. [Linux setup](docs/linux.md)

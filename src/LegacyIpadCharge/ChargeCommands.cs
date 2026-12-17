@@ -6,7 +6,13 @@ using System.Text.RegularExpressions;
 namespace LegacyIpadCharge;
 
 internal sealed record ChargeDevice(string InstanceId, bool Ready, string? Service, string? DriverInf,
-    string[] LocationPaths, string[] UpperFilters, UsbIdentity? Usb = null);
+    string[] LocationPaths, string[] UpperFilters, UsbIdentity? Usb = null, long? Arrival = null,
+    string? DriverProvider = null)
+{
+    internal bool MicrosoftWpd => ChargingIpad.IsMicrosoftWpd(InstanceId, Service, DriverInf, DriverProvider);
+}
+
+internal sealed record ChargeTarget(string InstanceId, string? PortPath, long? Arrival, bool MicrosoftWpd = false);
 
 internal static class ChargingIpad
 {
@@ -21,6 +27,12 @@ internal static class ChargingIpad
         { Vendor: 0x05AC, Interface: null, Product: 0x129A or 0x129F or 0x12A2 or 0x12A3 or
             0x12A4 or 0x12A5 or 0x12A6 or 0x12A9 or 0x12AB };
 
+    // The Apple composite stack can also have a WPD child. Only the physical device qualifies.
+    internal static bool IsMicrosoftWpd(string id, string? service, string? inf, string? provider) =>
+        string.Equals(service, "WUDFWpdMtp", StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(inf, "wpdmtp.inf", StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(provider, "Microsoft", StringComparison.OrdinalIgnoreCase) && Matches(id);
+
     internal static ChargeDevice Select(IEnumerable<ChargeDevice> devices)
     {
         var ipads = devices.Where(d => d.Usb is { } usb ? Matches(usb) : Matches(d.InstanceId)).ToArray();
@@ -32,8 +44,19 @@ internal static class ChargingIpad
     internal static string? WindowsPortPath(ChargeDevice device)
     {
         var locations = device.LocationPaths.Where(path => WindowsUsbPath.IsMatch(path))
-            .Select(path => path.ToUpperInvariant()).Distinct(StringComparer.Ordinal).ToArray();
-        return locations is [var location] ? location : null;
+            .Select(path => path.ToUpperInvariant()).Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal).ToArray();
+        if (locations is [var location])
+            return location;
+
+        // Windows can name the same controller via ACPI and PCI. Bind the rating to both names.
+        if (locations is not [var acpi, var pci] ||
+            !acpi.StartsWith("ACPI", StringComparison.Ordinal) ||
+            !pci.StartsWith("PCIROOT(", StringComparison.Ordinal))
+            return null;
+
+        static string UsbChain(string path) => path[path.IndexOf("#USBROOT(", StringComparison.Ordinal)..];
+        return UsbChain(pci) == UsbChain(acpi) ? $"{pci}|{acpi}" : null;
     }
 }
 
@@ -53,7 +76,7 @@ internal static class LibusbFiles
     internal static FileStream Lock(string path) =>
         new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
 
-    internal static void WriteAtomic(string path, string text)
+    internal static void WriteAtomic(string path, string text, bool concurrentReaders = false)
     {
         var directory = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(directory);
@@ -61,7 +84,10 @@ internal static class LibusbFiles
         try
         {
             File.WriteAllText(temporary, text);
-            File.Move(temporary, path, overwrite: true);
+            if (concurrentReaders && OperatingSystem.IsWindows() && File.Exists(path))
+                File.Replace(temporary, path, null);
+            else
+                File.Move(temporary, path, overwrite: true);
         }
         finally { File.Delete(temporary); }
     }
@@ -70,6 +96,7 @@ internal static class LibusbFiles
 internal interface IChargeConnection : IDisposable
 {
     void Send(int offsetMa);
+    ushort GetStatus() => throw new IOException("USB GET_STATUS is unavailable on this transport.");
 }
 
 internal interface IChargeHardware
@@ -80,32 +107,49 @@ internal interface IChargeHardware
 }
 
 internal sealed class ChargeCommands(IChargeHardware hardware, string userData, IChargeCoordination coordination,
-    string transportName, TextWriter output, TextWriter errors)
+    string transportName, TextWriter output, TextWriter errors, ChargeRequestState? requests = null)
 {
-    internal void Check()
+    internal ChargeTarget Target(ChargeDevice device) =>
+        new(device.InstanceId.ToUpperInvariant(), hardware.PortPath(device), device.Arrival, device.MicrosoftWpd);
+
+    internal void Check(ChargeTarget? expected = null, bool wpdGetStatus = false)
     {
         using var operation = coordination.Lock();
-        using var handle = Open();
-        output.WriteLine($"PASS {transportName} matches the connected iPad. No USB requests sent.");
+        var device = SelectDevice(expected);
+        if (wpdGetStatus && !device.MicrosoftWpd)
+            throw new IOException("GET_STATUS requires Microsoft WPD on the physical iPad.");
+        using var handle = hardware.Open(device);
+        if (wpdGetStatus)
+            output.WriteLine($"GET_STATUS_OK 0x{handle.GetStatus():X4} (USB device status only)");
+        else
+        {
+            output.WriteLine($"PASS {transportName} matches the connected iPad. No USB requests sent.");
+            if (device.MicrosoftWpd)
+                output.WriteLine("Microsoft WPD detected. No Apple software is required to send requests. Verify charging on the iPad.");
+        }
     }
 
-    internal void ConfirmPort(int maxMa)
+    internal void ConfirmPort(int maxMa, ChargeTarget? expected = null)
     {
         using var operation = coordination.Lock();
-        var device = ChargingIpad.Select(hardware.Devices());
+        var device = SelectDevice(expected);
         var (location, file) = PortProfile(device);
         LibusbFiles.WriteAtomic(file, maxMa.ToString(CultureInfo.InvariantCulture));
         output.WriteLine($"PORT_LIMIT_SAVED {maxMa} mA {location}");
     }
 
-    internal void Enable(int limitMa)
+    internal void Enable(int limitMa, ChargeTarget? expected = null, bool automatic = false)
     {
         using var operation = coordination.Lock();
-        using var handle = OpenForCharging(limitMa);
-        try { handle.Send(limitMa - 500); }
+        if (automatic && (expected is null || requests?.CanApplyAutomatically(expected) != true))
+            return;
+        using var handle = OpenForCharging(limitMa, out var target, expected);
+        if (automatic)
+            requests!.Record(target, limitMa, trial: false, pending: true);
+        try { Send(handle, target, limitMa, prepared: automatic); }
         catch
         {
-            try { Restore(handle); }
+            try { Restore(handle, target); }
             catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception)
             {
                 errors.WriteLine($"Restore after the failed transfer also failed. Reconnect the iPad before retrying. {error.Message}");
@@ -115,54 +159,108 @@ internal sealed class ChargeCommands(IChargeHardware hardware, string userData, 
         output.WriteLine($"ENABLE_OK {limitMa} mA {DateTimeOffset.Now:O}");
     }
 
-    internal void Trial(int limitMa, TimeSpan duration, CancellationToken cancellationToken)
+    internal void Trial(int limitMa, TimeSpan duration, CancellationToken cancellationToken, bool requireWpd = false)
     {
         using var operation = coordination.Lock();
-        using var handle = OpenForCharging(limitMa);
+        using var handle = OpenForCharging(limitMa, out var target, requireWpd: requireWpd);
         using var signal = coordination.BeginTrial();
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!signal.Requested)
             {
-                handle.Send(limitMa - 500);
+                Send(handle, target, limitMa, trial: true);
                 output.WriteLine($"RAISE_OK {DateTimeOffset.Now:O}");
                 signal.Wait(duration, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
             }
         }
-        finally { Restore(handle); }
+        finally { Restore(handle, target); }
     }
 
-    internal void Restore(CancellationToken cancellationToken)
+    internal void Restore(CancellationToken cancellationToken, ChargeTarget? expected = null)
     {
         using var operation = coordination.LockForRestore(cancellationToken);
-        using var handle = Open();
-        Restore(handle);
+        var device = SelectDevice(expected);
+        using var handle = hardware.Open(device);
+        Restore(handle, requests is null ? null : Target(device));
     }
 
-    private void Restore(IChargeConnection handle)
+    private void Restore(IChargeConnection handle, ChargeTarget? target)
     {
-        handle.Send(0);
+        Send(handle, target, 500);
         output.WriteLine($"RESTORE_OK {DateTimeOffset.Now:O}");
     }
 
-    private IChargeConnection Open() => hardware.Open(ChargingIpad.Select(hardware.Devices()));
+    private void Send(IChargeConnection handle, ChargeTarget? target, int limitMa, bool trial = false, bool prepared = false)
+    {
+        if (!prepared && requests is not null && target is not null)
+            UpdateRequestState(() => requests.Record(target, limitMa, trial, pending: true));
+        handle.Send(limitMa - 500);
+        if (requests is not null && target is not null)
+            UpdateRequestState(() => requests.Record(target, limitMa, trial));
+    }
 
-    private IChargeConnection OpenForCharging(int limitMa)
+    private void UpdateRequestState(Action update)
+    {
+        try { update(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            errors.WriteLine($"Could not update the shared charging status. {error.Message}");
+        }
+    }
+
+    private ChargeDevice SelectDevice(ChargeTarget? expected)
+    {
+        var device = ChargingIpad.Select(hardware.Devices());
+        if (expected is not null && Target(device) != expected)
+            throw new IOException("The iPad or USB connection changed. Check the current connection and try again.");
+        return device;
+    }
+
+    private IChargeConnection OpenForCharging(int limitMa, out ChargeTarget target, ChargeTarget? expected = null,
+        bool requireWpd = false)
     {
         if (limitMa is not (1000 or 1500 or 2000))
             throw new ArgumentOutOfRangeException(nameof(limitMa), "Use a charging limit of 1000, 1500, or 2000 mA.");
-        var device = ChargingIpad.Select(hardware.Devices());
+        var device = SelectDevice(expected);
+        if (requireWpd && !device.MicrosoftWpd)
+            throw new IOException("Expected Microsoft WPD on the physical iPad. Check the current driver.");
         var (location, file) = PortProfile(device);
-        if (!File.Exists(file))
+        if (ReadPortLimit(location, file) is not { } limit)
             throw new IOException($"No confirmed current limit for {location}. Verify the rating and run charge confirm-port --max-ma <mA>.");
-        if (!int.TryParse(File.ReadAllText(file).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var limit) ||
-            limit < 1)
-            throw new IOException($"Invalid saved current limit for {location}. Verify the rating and run charge confirm-port again.");
         if (limitMa > limit)
             throw new IOException($"Requested {limitMa} mA exceeds the confirmed limit of {limit} mA for {location}.");
-        return hardware.Open(device);
+        target = new ChargeTarget(device.InstanceId.ToUpperInvariant(), location, device.Arrival, device.MicrosoftWpd);
+        var handle = hardware.Open(device);
+        try
+        {
+            // The same instance ID can move to another USB port while the handle opens.
+            var current = SelectDevice(target);
+            if (current.Service != device.Service || !current.UpperFilters.SequenceEqual(device.UpperFilters))
+                throw new IOException("The USB driver changed while opening the iPad. Check the connection and try again.");
+            return handle;
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+    }
+
+    internal int? PortLimit(ChargeDevice device)
+    {
+        var (location, file) = PortProfile(device);
+        return ReadPortLimit(location, file);
+    }
+
+    private static int? ReadPortLimit(string location, string file)
+    {
+        if (!File.Exists(file))
+            return null;
+        if (!int.TryParse(File.ReadAllText(file).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var limit) || limit < 1)
+            throw new IOException($"Invalid saved current limit for {location}. Verify the rating and run charge confirm-port again.");
+        return limit;
     }
 
     private (string Location, string File) PortProfile(ChargeDevice device)

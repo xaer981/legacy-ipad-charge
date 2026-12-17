@@ -9,10 +9,11 @@ using Microsoft.Win32.SafeHandles;
 
 namespace LegacyIpadCharge;
 
+internal enum WindowsFilterStatus { Missing, Installed, Running, Incompatible }
+
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsIpadSystem(ChargingPaths paths) : IChargeHardware, IFilterSystem
 {
-    private static readonly Guid DriverProperties = new("a8b865dd-2e3d-4094-ad97-e593a70c75d6");
     private readonly string windows = Path.GetDirectoryName(paths.SystemDirectory)!;
 
     public ChargeDevice[] Devices() => ConfigurationManager.UsbInstanceIds()
@@ -27,22 +28,62 @@ internal sealed class WindowsIpadSystem(ChargingPaths paths) : IChargeHardware, 
         var (started, problem) = ConfigurationManager.Status(node);
         return new ChargeDevice(id, started is true && problem is null,
             ConfigurationManager.StringProperty(node, DeviceDiscovery.DeviceProperties, 6),
-            ConfigurationManager.StringProperty(node, DriverProperties, 5),
+            ConfigurationManager.StringProperty(node, DeviceDiscovery.DriverProperties, 5),
             ConfigurationManager.StringsProperty(node, DeviceDiscovery.DeviceProperties, 37),
-            ConfigurationManager.StringsProperty(node, DeviceDiscovery.DeviceProperties, 19));
+            ConfigurationManager.StringsProperty(node, DeviceDiscovery.DeviceProperties, 19),
+            Arrival: ConfigurationManager.Arrival(node),
+            DriverProvider: ConfigurationManager.StringProperty(node, DeviceDiscovery.DriverProperties, 9));
     }
 
     public string? PortPath(ChargeDevice device) => ChargingIpad.WindowsPortPath(device);
 
+    public bool HasFilterRuntime()
+    {
+        if (!NativeLibrary.TryLoad(Path.Combine(paths.SystemDirectory, "vcruntime140.dll"), out var library))
+            return false;
+        NativeLibrary.Free(library);
+        return true;
+    }
+
     public IChargeConnection Open(ChargeDevice device)
     {
-        var driver = Service("libusb0");
-        if (driver is not { Running: true } || !FilterInstallation.Same(driver.Path, paths.DriverFile) ||
-            !MatchesHash(paths.DriverFile, LibusbFiles.DriverHash))
+        if (FilterStatus(Service("libusb0")) != WindowsFilterStatus.Running)
             throw new IOException("Expected the running libusb-win32 1.4.0.2 x64 filter from the installation guide.");
-        if (!FilterInstallation.Same(device.Service, "usbccgp") || !HasLibusb(device.UpperFilters))
-            throw new IOException("Expected libusb0 above the Apple composite USB driver. Reconnect the iPad and retry.");
+        if (!(FilterInstallation.Same(device.Service, "usbccgp") || device.MicrosoftWpd) || !HasLibusb(device.UpperFilters))
+            throw new IOException("Expected libusb0 on the iPad's composite USB or Microsoft WPD driver. Reconnect the iPad and retry.");
         return LibusbConnection.Open(device.InstanceId);
+    }
+
+    internal (WindowsFilterStatus Status, string? Version) InspectFilter()
+    {
+        var driver = Service("libusb0");
+        var status = FilterStatus(driver);
+        var path = driver?.Path ?? paths.DriverFile;
+        var version = status != WindowsFilterStatus.Missing && FilterInstallation.Same(path, paths.DriverFile)
+            ? ReadFilterVersion(path) : null;
+        return (status, version);
+    }
+
+    internal static string? ReadFilterVersion(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+        try
+        {
+            var version = FileVersionInfo.GetVersionInfo(path);
+            return string.IsNullOrWhiteSpace(version.FileVersion) ? null : version.FileVersion.Trim();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception) { return null; }
+    }
+
+    private WindowsFilterStatus FilterStatus(DriverService? driver)
+    {
+        if (driver is null && !File.Exists(paths.DriverFile))
+            return WindowsFilterStatus.Missing;
+        if (!MatchesHash(paths.DriverFile, LibusbFiles.DriverHash) ||
+            driver is not null && !FilterInstallation.Same(driver.Path, paths.DriverFile))
+            return WindowsFilterStatus.Incompatible;
+        return driver is { Running: true } ? WindowsFilterStatus.Running : WindowsFilterStatus.Installed;
     }
 
     public DriverPackage[] Packages()

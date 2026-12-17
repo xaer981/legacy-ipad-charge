@@ -1,8 +1,72 @@
 # USB charging on Windows
 
-The Windows x64 CLI uses the signed libusb-win32 driver as an upper filter for one iPad. Windows keeps the existing Apple USB stack. Check the [device list](compatibility.md) and disconnect any other listed iPads before setup.
+**Charging works without iTunes or Apple Mobile Device Support.** Both the desktop app and CLI use the signed libusb-win32 filter on top of the iPad's current USB driver. Connect one [listed iPad](compatibility.md) at a time. [Microsoft WPD](#microsoft-wpd) and Apple USB use the same commands.
 
-[Quick start](../README.md#quick-start) · [All guides](README.md) · [Verify downloads](#verify-the-downloads) · [Install the filter](#install-the-device-filter) · [Charging commands](#charging-commands) · [Troubleshooting](#troubleshooting) · [Remove the filter](#remove-the-device-filter)
+[Quick start](../README.md#quick-start) · [All guides](README.md) · [Desktop app](#windows-desktop-app) · [Setup with or without iTunes](#apple-setup-for-live-readings) · [Verify downloads](#verify-the-downloads) · [Install the filter](#install-the-device-filter) · [Charging commands](#charging-commands) · [Troubleshooting](#troubleshooting) · [Remove the filter](#remove-the-device-filter)
+
+## Windows desktop app
+
+Run `legacy-ipad-charge-gui.exe` without arguments from the extracted Windows ZIP (v0.3.0 or later). The desktop app includes its .NET runtime. Use `legacy-ipad-charge.exe` for CLI commands. The GUI accepts `--help` and `--version` without starting monitoring. It rejects CLI commands without applying a limit. [Upgrade on Windows](#upgrade-on-windows) · [Build instructions](https://github.com/xaer981/legacy-ipad-charge#build-and-test)
+
+1. Connect one [listed iPad](compatibility.md). For limit changes, look for **Filter ready**. If the filter is missing, [install libusb-win32 1.4.0.2 x64](#install-the-device-filter) and reconnect the iPad to the same port.
+2. [Check the port, cable and adapter](#check-the-usb-port). If the port is unconfirmed, select **Confirm port…**. Under **Verified limit**, choose the highest setting that every component supports at 5 V with data. **Confirm rating** saves the rating for this USB path. Charging stays unchanged.
+3. Under **Charging limit**, select **1.0 A**, **1.5 A** or **2.0 A** within that rating. For example, choose **1.0 A** and click **Apply 1.0 A**. With Microsoft WPD, look for **Last request** and [check charging on the iPad](#stock-ios). With Apple telemetry, compare **Reported limit** to your request. For a timed first test, use the [CLI trial](#charging-commands).
+4. Choose **Restore 0.5 A** to return to the standard limit. Closing the window exits the app and leaves the current setting in place.
+
+**Daily use**
+
+- **Start with Windows** opens the app at sign-in. **Apply on reconnect** saves a separate preference for this iPad, USB path and driver. The GUI can apply the saved limit at launch or on reconnect if the filter and port are ready and this connection has no recorded request.
+- **Restore 0.5 A** pauses automatic charging for this connection. The same applies after a CLI trial or a manual change to another limit. Reopening the GUI keeps the manual choice. To raise the limit again, click **Apply** or reconnect the iPad. Turn off **Apply on reconnect** to keep it off across connections.
+- Use both programs from the same version under the same Windows account. The GUI and CLI share the last request in `%LOCALAPPDATA%\LegacyIpadCharge\LastChargeRequest.json`. Keep this file private. It contains the USB instance ID and port path. Older CLI versions cannot share their requests with the GUI.
+- A switch between Apple USB and Microsoft WPD pauses the saved preference. Check the filter and port, then clear the old setting and save the new one if needed.
+- **Virtual machines.** The GUI disables automatic charging on detected guests or when it cannot read the PC model. Detection uses firmware identifiers and can miss a VM. Leave automation off for USB passthrough. Before any manual test, check the physical port, cable and adapter again.
+- Before switching cables or adapters, turn off **Apply on reconnect** and restore **0.5 A**. Check the new hardware, then use **Device details → Change port rating…** to update a saved rating. Windows may reuse the same USB path.
+- Minimize to keep the app running in the system tray. Click the tray icon to reopen it. Right-click for **Open window**, **Restore 0.5 A** or **Exit**.
+- Open **Device details** for the USB ID, filter version, Apple USB readings status and last successful request. **Theme** follows Windows by default, with **Light** and **Dark** overrides.
+
+<details>
+<summary>Keyboard shortcuts</summary>
+
+Shortcuts work while the app window is active and the corresponding control is visible and enabled.
+
+| Shortcut | Action |
+| --- | --- |
+| `Alt+A` | Apply or reapply the selected limit |
+| `Alt+R` | Restore 0.5 A |
+| `Alt+C` | Open **Confirm port…** for an unconfirmed port. Select **Confirm rating** to save. |
+| `Alt+S` | Toggle **Start with Windows** |
+| `Alt+N` | Toggle **Apply on reconnect** |
+| `Alt+D` | Show or hide **Device details** |
+| `Alt+F` | Refresh the status while **Device details** is open |
+
+</details>
+
+### Read power from the iPad over USB
+
+Changing the limit and reading it back are separate operations. **Last request** shows the last successful command from the GUI or CLI for this connection and Windows account. **Request sent · unverified** means the transfer completed but the app has no live confirmation. A dash means no reading is available.
+
+With Apple telemetry, **Reported limit** and **USB voltage** update automatically. **Limit not confirmed** means the iPad reports a different value. The limit is a ceiling. Use a USB meter with data passthrough to measure actual input current.
+
+| Feature | Required |
+| --- | --- |
+| Apply a limit or restore 0.5 A | Microsoft WPD or the existing Apple USB driver, plus the per-device libusb-win32 1.4.0.2 x64 filter |
+| Raise the limit, including on reconnect | A [confirmed rating](#save-the-port-limit) for the port, cable and any adapter |
+| Optional live readings in the GUI | Apple USB driver, Apple Mobile Device Support x64 with its service running, and an iPad that trusts the PC. The charging filter is optional for readings. |
+| Optional CLI battery logging | Existing SSH access to the iPad and `ioreg`. This is independent of USBMUX. [Battery logging](#jailbreak-and-ssh) |
+
+### Apple setup for live readings
+
+Skip this section if you only want to charge or if the GUI already shows live readings. For live readings over USBMUX, choose **one** way to get Apple Mobile Device Support. Installing Apple software may change the iPad's driver. Restore 0.5 A first if charging is active, turn off **Apply on reconnect**, then reconnect and repeat `charge check` after setup.
+
+- **With iTunes.** Use your existing desktop installation or install [iTunes for Windows (64-bit)](https://www.apple.com/itunes/). It includes Apple Mobile Device Support. You can close iTunes after pairing.
+- **Without iTunes.** Install only Apple Mobile Device Support x64. Bonjour and Apple Software Update are optional.
+
+> [!TIP]
+> **To install just the MSI**, choose **Download iTunes for Windows now (64-bit)** on [Apple’s download page](https://www.apple.com/itunes/). Right-click `iTunes64Setup.exe` and select **7-Zip → Open archive**. Extract `AppleMobileDeviceSupport64.msi` and run only that file with administrator approval. [Extraction walkthrough](https://imazing.com/guides/install-and-uninstall-imazing-in-enterprise-environments#custom-apple-components-installation)
+
+For either option, check that [Apple Mobile Device Service](https://support.apple.com/en-us/102347) is running. Connect the iPad with a USB data cable, unlock it and confirm **Trust This Computer** if prompted. The GUI uses existing trust. Check **Reported limit** and **USB voltage**. [Trust prompt](https://support.apple.com/en-us/109054) · [USB troubleshooting](https://support.apple.com/en-us/108643)
+
+We verified readings on Windows 11 with an iPad 2 on iOS 9.3.5, desktop Apple Mobile Device Support, and an existing trust relationship. First-time pairing on a clean PC with only the MSI, Store-only Apple installations, and stock iOS field availability still need testing.
 
 ## Windows 10 x64 (untested)
 
@@ -24,9 +88,13 @@ Get-FileHash .\legacy-ipad-charge-windows-x64.zip -Algorithm SHA256
 - **Driver ZIP.** The expected SHA-256 is `00004C92CDB99BE36E17FB2377165EB97E63B48BA895BFC04A642EA9C3E26D94`. [libusb-win32 1.4.0.2](https://github.com/mcuee/libusb-win32/releases/tag/release_1.4.0.2)
 - **Windows app ZIP.** Compare the hash with the value for `legacy-ipad-charge-windows-x64.zip` in `SHA256SUMS.txt` from the same release. [Project releases](https://github.com/xaer981/legacy-ipad-charge/releases)
 
+The project's GUI and CLI executables are unsigned. The separately distributed libusb-win32 driver package is signed. If the hash differs, stop and download the correct archive.
+
 ## Save the port limit
 
 Connect the iPad to the port you checked. From the extracted ZIP folder, save a limit at or below the lowest confirmed rating in milliamps. For the first trial, save 1,000 mA if the port, cable, and any adapter all support it.
+
+Windows sometimes reports two addresses for one port. The app accepts one PCI path and one ACPI path for the same device only if the USB root and every port in the chain agree. It saves the rating for that exact pair. If either address changes, verify the physical connection again before saving a new rating. Conflicting paths block higher limits. You can still run `charge restore`.
 
 ```powershell
 .\legacy-ipad-charge.exe charge confirm-port --max-ma 1000
@@ -48,9 +116,11 @@ Use `.\legacy-ipad-charge.exe --help` to list commands and `.\legacy-ipad-charge
 
 ## Install the device filter
 
+The libusb-win32 installer needs the [Microsoft Visual C++ v14 Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe) to attach or detach the filter. If the CLI reports a missing `VCRUNTIME140.dll`, install or repair this runtime and retry. The CLI checks it before staging the driver. You can still clean up a partially staged package if no filter needs to be detached.
+
 1. Download and verify both ZIPs, then extract them. Keep all files in the driver package together. [Download names and hashes](#verify-the-downloads)
-2. Connect the iPad and confirm USB data works with the original Apple driver. From the app folder, run `.\legacy-ipad-charge.exe devices` and verify its USB ID in the [device list](compatibility.md).
-3. Find PowerShell in the Start menu and choose **Run as administrator**. In the first command, use the folder containing `legacy-ipad-charge.exe`. In the second, use the `bin` folder inside the extracted driver package. The installer saves a backup and prints `Rollback file:` followed by the path you will need to remove the filter. Keep that file and leave the extracted driver package in place.
+2. Connect the iPad and check USB data with its current driver. From the app folder, run `.\legacy-ipad-charge.exe devices` and verify its USB ID in the [device list](compatibility.md). The installer detects Microsoft WPD or the Apple composite driver. Keep the driver Windows already uses.
+3. Open PowerShell as administrator. Use the folder containing `legacy-ipad-charge.exe` and the `bin` folder inside the extracted driver package. Save the path printed after `Rollback file:` and keep the extracted driver package for removal. The installer exports an existing Apple driver package. With WPD, Windows manages `wpdmtp.inf` and the installer records it in the rollback journal.
 
    ```powershell
    Set-Location "C:\path\to\legacy-ipad-charge"
@@ -63,15 +133,40 @@ Use `.\legacy-ipad-charge.exe --help` to list commands and `.\legacy-ipad-charge
    .\legacy-ipad-charge.exe charge check
    ```
 
-## Upgrade from the PowerShell release
+## Microsoft WPD
 
-Extract the new ZIP into its own folder and keep the original rollback file and driver package. Connect the iPad to the same USB port and test the existing filter with the new executable.
+Windows Portable Devices (WPD) is built into Windows. **Keep the current driver.** Starting with v0.3.0, both the GUI and CLI use the same filter setup, saved port rating, daily charging and restore commands on WPD and Apple USB.
+
+With WPD, the GUI skips the Apple reader. It shows the last request when available and leaves voltage blank. A missing reading does not block charging. Use the [stock iOS checks](#stock-ios) or [SSH logging](#jailbreak-and-ssh) to verify the result.
+
+**Check the driver if needed.** Run this read-only probe with your iPad's product ID.
+
+```powershell
+.\legacy-ipad-charge.exe probe --dry-run --pid 12A2
+```
+
+Look for `device.microsoftWpd: true` on the physical iPad, with `started: true` and no problem code. A WPD child under an Apple composite device is a different configuration. Run `charge check` after installing the filter or after any driver change.
+
+**Optional USB diagnostic.** On WPD only, after `charge check` passes, this command sends one standard USB status request.
+
+```powershell
+.\legacy-ipad-charge.exe charge check --wpd-get-status
+```
+
+`GET_STATUS_OK` confirms a two-byte status reply. It cannot verify charging. Older development builds used `--experimental-wpd` for `filter install` and `charge trial`. These commands now detect WPD automatically. The old flag still restricts them to WPD.
+
+> [!NOTE]
+> [Hardware checks](compatibility.md#microsoft-wpd-in-a-windows-vm) covered timed CLI trials at 1 A and 2 A and a manual GUI check at 1 A in a Windows 11 guest. Native Windows with WPD and automatic reconnect still need hardware verification.
+
+## Upgrade on Windows
+
+Upgrading from v0.2.0 or an earlier PowerShell build? Keep the original rollback file and extracted driver package. Exit any running copy of the desktop app. Extract the new ZIP into its own folder and use both executables from that folder. Connect the iPad to the same USB port and check the existing filter.
 
 ```powershell
 .\legacy-ipad-charge.exe charge check
 ```
 
-If the command reports `PASS`, continue using the current filter. The CLI accepts the existing rollback file and the port rating saved for the same USB path. Recheck the rating if you changed the cable or adapter. [Troubleshooting](#troubleshooting) · [Filter rollback](#remove-the-device-filter)
+If the command reports `PASS`, keep the current filter. The CLI accepts the existing rollback file and the port rating saved for the same USB path. Recheck the rating if you changed the cable or adapter. If **Start with Windows** points to an older folder, turn it off and back on in the new app. [Troubleshooting](#troubleshooting) · [Filter rollback](#remove-the-device-filter)
 
 ## Enable charging
 
@@ -91,7 +186,9 @@ Confirm USB data works, run `charge check`, and save the verified USB-path ratin
 .\legacy-ipad-charge.exe charge trial
 ```
 
-After observing charging and data at 1,000 mA, confirm the USB path is rated for your intended current and [update the saved limit](#save-the-port-limit). Use `charge trial --limit-ma 2000` for the default 2 A continuous mode. A trial accepts `--seconds` between 1 and 180. `RAISE_OK` and `RESTORE_OK` show that the requests completed. The CLI attempts restore when the trial ends or when you interrupt it with Ctrl+C.
+After observing charging and data at 1,000 mA, confirm the USB path is rated for your intended current and [update the saved limit](#save-the-port-limit). Use `charge trial --limit-ma 2000` for a timed 2 A test. For continuous use, run [charge enable](#enable-charging) afterward. A trial accepts `--seconds` between 1 and 180. `RAISE_OK` and `RESTORE_OK` show that the requests completed. The CLI attempts restore when the trial ends or when you interrupt it with Ctrl+C.
+
+While the trial runs, the GUI shows **Charging trial in progress**. Choose **Restore 0.5 A** in the window or tray to stop it early. The GUI waits for the CLI to finish its restore, then sends its own restore. After a successful restore, automatic charging stays paused for this USB connection.
 
 ### Stock iOS
 
@@ -112,9 +209,11 @@ Compare `adapter_amperage_ma` before, during, and after the trial. Read `instant
 | What you see | What to do next |
 | --- | --- |
 | `devices` doesn't list the iPad | Unlock it and check that Windows recognizes it with a USB data cable. Run `devices` again with only this iPad connected. [Check the USB ID](compatibility.md) |
-| `charge check` doesn't show `PASS` | After installing the filter, unplug the iPad, reconnect it to the same port, and run `charge check` again. If it still fails, collect the error and a [read-only USB report](../README.md#help) before reinstalling. |
+| `charge check` doesn't show `PASS` | Reconnect the iPad to the same port. Check [the physical driver](#microsoft-wpd). If the problem persists, collect the error and a [read-only USB report](../README.md#help) before reinstalling. |
+| The GUI shows **Last request** or a dash | With WPD this is expected. Check charging on the iPad. [Apple setup](#apple-setup-for-live-readings) is optional for live readings. |
 | No confirmed current limit, or the request exceeds it | Check the rating of the current port, cable, and adapter, then [save the confirmed limit](#save-the-port-limit). Use a trial current that fits that limit. |
-| The trial ended without `RESTORE_OK` | Reconnect the iPad to the same port, run `charge check`, then [restore 500 mA](#restore-500-ma) before trying a higher current again. |
+| The trial ended without `RESTORE_OK` | Turn off **Apply on reconnect**. [Restore 500 mA](#restore-500-ma) manually. If that fails, reconnect, run `charge check` and retry restore. |
+| Automatic charging stays paused | A manual request or trial takes priority until reconnect. Check the filter, driver and port rating. If the history cannot be read or saved, turn off **Apply on reconnect** and use manual controls until the error is resolved. |
 
 ## Restore 500 mA
 
@@ -124,7 +223,7 @@ Run this while the iPad is connected and the filter is active. A saved USB-path 
 .\legacy-ipad-charge.exe charge restore
 ```
 
-When run in another terminal under the same Windows account and session, it signals an active trial to finish before sending its own restore. If a process terminates before completing restore, reconnect the iPad before retrying and check the baseline with `ioreg` or a USB meter.
+When run in another terminal under the same Windows account and session, it signals an active trial to finish before sending its own restore. If a process terminates before completing restore, follow the [trial recovery steps](#troubleshooting).
 
 ## Remove the device filter
 
@@ -134,7 +233,7 @@ When run in another terminal under the same Windows account and session, it sign
 .\legacy-ipad-charge.exe filter remove --rollback-file "C:\path\to\libusb-rollback.clixml"
 ```
 
-If the CLI asks you to reconnect, unplug the iPad, reconnect it, and run the same command again. The CLI detaches the saved iPad's filter first. It removes the recorded package, service, and driver file after the binding is out of use. Confirm that Windows still recognizes the iPad with the original Apple driver.
+If the CLI asks you to reconnect, unplug the iPad, reconnect it, and run the same command again. The CLI detaches the saved iPad's filter first. It removes the recorded package, service, and driver file after the binding is out of use. Confirm that Windows still recognizes the iPad with the original driver.
 
 If you closed the installer window, paste `%LOCALAPPDATA%\LegacyIpadCharge\Backups` into the File Explorer address bar while signed in as the account that installed the filter. Look for `libusb-rollback.clixml` inside the folder for that installation. The rollback command checks that the file matches the active installation.
 

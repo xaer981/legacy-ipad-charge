@@ -20,6 +20,7 @@ internal interface IFilterSystem
     DriverPackage[] Packages();
     DriverService? Service(string name);
     bool HasClassFilter();
+    bool HasFilterRuntime();
     FilterBinding[] FilterBindings();
     bool MatchesHash(string path, string expected);
     int Run(string executable, params string[] arguments);
@@ -27,7 +28,7 @@ internal interface IFilterSystem
 
 internal sealed record FilterReceipt(string? InstallId = null, string? InstanceId = null, string? AppleInf = null,
     string? FilterTool = null, string? LibusbInf = null, string? RollbackFile = null,
-    string? DriverPath = null, string? DriverHash = null)
+    string? DriverPath = null, string? DriverHash = null, string? InboxInf = null)
 {
     private static readonly XNamespace CliXml = "http://schemas.microsoft.com/powershell/2004/04";
     private static readonly Regex EscapedCharacter = new(@"_x([0-9a-fA-F]{4})_", RegexOptions.CultureInvariant);
@@ -54,7 +55,8 @@ internal sealed record FilterReceipt(string? InstallId = null, string? InstanceI
         return new FilterReceipt(values.GetValueOrDefault("InstallId"), values.GetValueOrDefault("InstanceId"),
             values.GetValueOrDefault("AppleInf"), values.GetValueOrDefault("FilterTool"),
             values.GetValueOrDefault("LibusbInf"), values.GetValueOrDefault("RollbackFile"),
-            values.GetValueOrDefault("DriverPath"), values.GetValueOrDefault("DriverHash"));
+            values.GetValueOrDefault("DriverPath"), values.GetValueOrDefault("DriverHash"),
+            values.GetValueOrDefault("InboxInf"));
     }
 
     internal void Save(string path)
@@ -63,7 +65,8 @@ internal sealed record FilterReceipt(string? InstallId = null, string? InstanceI
             Field(nameof(InstanceId), InstanceId), Field(nameof(AppleInf), AppleInf),
             Field(nameof(FilterTool), FilterTool), Field(nameof(LibusbInf), LibusbInf),
             Field(nameof(RollbackFile), RollbackFile), Field(nameof(DriverPath), DriverPath),
-            Field(nameof(DriverHash), DriverHash));
+            Field(nameof(DriverHash), DriverHash),
+            InboxInf is null ? null : Field(nameof(InboxInf), InboxInf));
         // Keep the journal and receipt readable by older PowerShell releases.
         var xml = new XElement(CliXml + "Objs", new XAttribute("Version", "1.1.0.1"),
             new XElement(CliXml + "Obj", new XAttribute("RefId", "0"), members));
@@ -86,7 +89,7 @@ internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths pat
     private readonly string serviceControl = Path.Combine(paths.SystemDirectory, "sc.exe");
     private static readonly Regex PublishedInf = new(@"\Aoem[0-9]+\.inf\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    internal void Install(string bin)
+    internal void Install(string bin, bool requireWpd = false)
     {
         var directory = Path.GetFullPath(bin);
         var tool = Path.Combine(directory, "amd64", "install-filter.exe");
@@ -95,6 +98,7 @@ internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths pat
         if (!system.MatchesHash(tool, LibusbFiles.ToolHash) || !system.MatchesHash(driver, LibusbFiles.DriverHash) ||
             !system.MatchesHash(inf, LibusbFiles.InfHash))
             throw new IOException("Use the original libusb-win32 1.4.0.2 package from the installation guide.");
+        RequireFilterRuntime();
 
         using var operation = LibusbFiles.Lock(installLock);
         if (File.Exists(paths.Journal))
@@ -105,18 +109,25 @@ internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths pat
             throw new IOException("An existing libusb0 installation or binding needs to be rolled back first.");
 
         var device = ChargingIpad.Select(system.Devices());
-        if (!Same(device.Service, "usbccgp") || !IsPublishedInf(device.DriverInf))
-            throw new IOException("Expected the original Apple composite USB stack.");
+        var wpd = device.MicrosoftWpd;
+        if (requireWpd && !wpd)
+            throw new IOException("Expected Microsoft WPD (wpdmtp.inf) on the physical iPad. No driver will be replaced.");
+        if (wpd)
+            output.WriteLine("Microsoft WPD detected. Windows will keep its built-in wpdmtp.inf driver.");
+        else if (!Same(device.Service, "usbccgp") || !IsPublishedInf(device.DriverInf))
+            throw new IOException("Expected Microsoft WPD or the original Apple composite USB driver on the physical iPad.");
 
         var id = Guid.NewGuid().ToString("N");
         var backup = Path.Combine(paths.UserData, "Backups", id);
         Directory.CreateDirectory(backup);
-        if (system.Run(pnputil, "/export-driver", device.DriverInf!, backup) != 0)
+        // Windows owns wpdmtp.inf. Only third-party packages can be exported by published name.
+        if (!wpd && system.Run(pnputil, "/export-driver", device.DriverInf!, backup) != 0)
             throw new IOException("Apple driver package backup failed.");
 
         var receiptPath = Path.Combine(backup, "libusb-rollback.clixml");
         new FilterReceipt(InstallId: id).Save(receiptPath);
-        var state = new FilterReceipt(id, device.InstanceId, device.DriverInf, tool, RollbackFile: receiptPath);
+        var state = new FilterReceipt(id, device.InstanceId, wpd ? null : device.DriverInf, tool,
+            RollbackFile: receiptPath, InboxInf: wpd ? device.DriverInf : null);
         state.Save(paths.Journal);
         output.WriteLine($"Rollback file: {receiptPath}");
 
@@ -126,7 +137,16 @@ internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths pat
             throw new IOException("Could not identify the staged libusb0 package. Use the saved rollback file.");
         (state with { LibusbInf = package.PublishedName }).Save(paths.Journal);
 
+        // Windows Update can switch between WPD and the Apple stack while staging libusb0.
+        var current = ChargingIpad.Select(system.Devices());
+        if (!Same(current.InstanceId, device.InstanceId) || current.Arrival != device.Arrival ||
+            !Same(current.Service, device.Service) || !Same(current.DriverInf, device.DriverInf) ||
+            current.MicrosoftWpd != wpd)
+            throw new IOException("The iPad or its driver changed during setup. Use the saved rollback file.");
         File.Copy(driver, paths.DriverFile, overwrite: false);
+        if (!system.MatchesHash(paths.DriverFile, LibusbFiles.DriverHash))
+            throw new IOException("The copied libusb0.sys does not match the tested release.");
+        ClearDriverReadOnly();
         RunFilter(state, "install", "Filter installation failed. Use the saved rollback file.");
         output.WriteLine("Filter installation requested. Reconnect the iPad and run charge check before charging.");
     }
@@ -165,12 +185,15 @@ internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths pat
 
         if (bindings.Any(binding => binding.Kind == FilterBindingKind.Upper))
         {
+            RequireFilterRuntime();
             RunFilter(state, "uninstall", "Could not detach the saved iPad filter.");
             output.WriteLine("Filter detach requested. Reconnect the iPad and run this command again to finish.");
             return;
         }
         if (bindings.Length > 0)
             throw new IOException("Reconnect the iPad before removing its driver files.");
+        if (hasDriverFile)
+            ClearDriverReadOnly();
         if (service is { Stopped: false })
             StopDriver();
         if (package is not null && system.Run(pnputil, "/delete-driver", package.PublishedName) != 0)
@@ -181,7 +204,26 @@ internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths pat
             File.Delete(paths.DriverFile);
         if (hasJournal)
             File.Delete(paths.Journal);
-        output.WriteLine($"Rollback complete. Verify Apple package {state.AppleInf} after reconnecting.");
+        output.WriteLine(state.InboxInf is null
+            ? $"Rollback complete. Verify Apple package {state.AppleInf} after reconnecting."
+            : "Rollback complete. Windows manages wpdmtp.inf. Reconnect and verify the current driver and USB data.");
+    }
+
+    private void RequireFilterRuntime()
+    {
+        if (!system.HasFilterRuntime())
+            throw new IOException("Cannot load VCRUNTIME140.dll. Install or repair Microsoft Visual C++ " +
+                "Redistributable x64 (https://aka.ms/vc14/vc_redist.x64.exe), then retry the filter command.");
+    }
+
+    // Copies from a read-only volume can retain the flag, including copies from earlier installs.
+    private void ClearDriverReadOnly()
+    {
+        var attributes = File.GetAttributes(paths.DriverFile);
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Refusing to change a linked libusb0.sys file.");
+        if ((attributes & FileAttributes.ReadOnly) != 0)
+            File.SetAttributes(paths.DriverFile, attributes & ~FileAttributes.ReadOnly);
     }
 
     private FilterReceipt? ReadRollback(string receiptPath, bool hasJournal, string? recoverPackage)
@@ -196,7 +238,10 @@ internal sealed class FilterInstallation(IFilterSystem system, ChargingPaths pat
                 state.InstanceId?.StartsWith(@"USB\VID_05AC&PID_12A2\", StringComparison.OrdinalIgnoreCase) != true ||
                 !Same(state.DriverPath, paths.DriverFile) || !Same(state.DriverHash, LibusbFiles.DriverHash)))
             throw new IOException("Earlier rollback files require an explicitly verified package name. See the recovery instructions.");
-        if (state.InstanceId is null || !ChargingIpad.Matches(state.InstanceId) || !IsPublishedInf(state.AppleInf) ||
+        var validOriginal = state.InboxInf is null
+            ? IsPublishedInf(state.AppleInf)
+            : hasJournal && state.AppleInf is null && Same(state.InboxInf, "wpdmtp.inf");
+        if (state.InstanceId is null || !ChargingIpad.Matches(state.InstanceId) || !validOriginal ||
             state.LibusbInf is not null && !IsPublishedInf(state.LibusbInf))
             throw new IOException("Invalid rollback data for the selected iPad.");
         if (state.LibusbInf is not null && recoverPackage is not null && !Same(state.LibusbInf, recoverPackage))

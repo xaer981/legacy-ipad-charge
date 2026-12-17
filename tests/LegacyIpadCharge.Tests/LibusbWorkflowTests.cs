@@ -13,6 +13,7 @@ internal static class LibusbWorkflowTests
 
     internal static void RequestsAndDevices()
     {
+        Check(Convert.ToHexString(LibusbConnection.RequestHeader()) == "B80B0000" + new string('0', 40));
         const string prefix = "B80B000002000000000000004000000000000000";
         foreach (var (offset, suffix) in new[] { (0, "00000000"), (500, "F4010000"), (1000, "E8030000"), (1500, "DC050000") })
         {
@@ -35,18 +36,249 @@ internal static class LibusbWorkflowTests
         Fails(() => ChargingIpad.Select([Device() with { Ready = false }]), "one ready iPad");
     }
 
+    private static ChargeDevice WpdDevice() => Device() with
+    {
+        Service = "WUDFWpdMtp", DriverInf = "wpdmtp.inf", DriverProvider = "Microsoft", Arrival = 41
+    };
+
+    internal static void WindowsPortAliases()
+    {
+        const string pci = "PCIROOT(0)#PCI(0200)#USBROOT(0)#USB(6)";
+        const string acpi = "ACPI(_SB_)#ACPI(PCI0)#ACPI(S10_)#USBROOT(0)#USB(6)";
+        const string otherPci = "PCIROOT(0)#PCI(0400)#PCI(0000)#USBROOT(0)#USB(6)";
+        const string otherAcpi = "ACPI(_SB_)#ACPI(PCI0)#ACPI(S20_)#PCI(0000)#USBROOT(0)#USB(6)";
+        using var rig = new Rig();
+        var commands = new ChargeCommands(rig, rig.Paths.UserData, Coordination(rig), "mock", TextWriter.Null, TextWriter.Null);
+        ChargeDevice Connect(params string[] paths)
+        {
+            var device = WpdDevice() with { LocationPaths = paths };
+            rig.DevicesList = [device];
+            return device;
+        }
+
+        Check(ChargingIpad.WindowsPortPath(Connect(pci, acpi)) == $"{pci}|{acpi}");
+        commands.ConfirmPort(1000);
+        Check(commands.PortLimit(Connect(acpi.ToLowerInvariant(), pci, acpi)) == 1000);
+        Check(commands.PortLimit(Connect(pci)) is null);
+        Check(commands.PortLimit(Connect(acpi)) is null);
+        Check(commands.PortLimit(Connect(otherPci, acpi)) is null);
+        Check(commands.PortLimit(Connect(pci, otherAcpi)) is null);
+        Check(commands.PortLimit(Connect(otherAcpi, otherPci)) is null);
+        Check(commands.PortLimit(Connect(pci + "#USB(3)", acpi + "#USB(3)")) is null);
+
+        foreach (var paths in new string[][]
+        {
+            [pci, otherPci], [acpi, otherAcpi], [pci, acpi, otherPci],
+            [pci, acpi.Replace("USBROOT(0)", "USBROOT(1)")], [pci, acpi.Replace("USB(6)", "USB(5)")],
+            [pci, acpi + "#USB(3)"], [pci + "#USB(3)", acpi.Replace("USB(6)", "USB(5)") + "#USB(3)"]
+        })
+        {
+            Connect(paths);
+            Fails(() => commands.ConfirmPort(1000), "single USB port path");
+            Fails(() => commands.Trial(1000, TimeSpan.Zero, CancellationToken.None),
+                "single USB port path");
+        }
+        Check(rig.OpenCount == 0 && rig.Requests.IsEmpty);
+        Connect(acpi, pci);
+        Fails(() => commands.Trial(1500, TimeSpan.Zero, CancellationToken.None), "exceeds");
+        commands.Trial(1000, TimeSpan.Zero, CancellationToken.None);
+        Check(rig.Requests.SequenceEqual([500, 0]));
+    }
+
+    internal static void WpdInstallation()
+    {
+        using var rig = new Rig();
+        var command = new FilterInstallation(rig, rig.Paths, TextWriter.Null);
+        var wpd = WpdDevice() with { UpperFilters = [] };
+        Check((wpd with { Service = "wudfwpdmtp", DriverInf = "WPDMTP.INF" }).MicrosoftWpd);
+        foreach (var other in new[]
+        {
+            Device(), wpd with { Service = "winusb" }, wpd with { DriverInf = "oem11.inf" },
+            wpd with { DriverProvider = null }, wpd with { DriverProvider = "Other" },
+            wpd with { InstanceId = @"USB\VID_05AC&PID_12A2&MI_00\MOCK" }
+        })
+        {
+            Check(!other.MicrosoftWpd);
+            rig.DevicesList = [other];
+            Fails(() => command.Install(rig.Bin, requireWpd: true),
+                ChargingIpad.Matches(other.InstanceId) ? "Expected Microsoft WPD" : "one ready iPad");
+            if (other.Service != "usbccgp")
+                Fails(() => command.Install(rig.Bin),
+                    ChargingIpad.Matches(other.InstanceId) ? "Expected Microsoft WPD" : "one ready iPad");
+        }
+        rig.DevicesList = [wpd];
+        Check(rig.Operations.Count == 0 && !File.Exists(rig.Paths.Journal));
+
+        // Simulate Windows Update switching drivers after the package is staged.
+        rig.AfterStaging = () => rig.DevicesList = [Device()];
+        Fails(() => command.Install(rig.Bin), "changed during setup");
+        var interrupted = FilterReceipt.Read(rig.Paths.Journal);
+        Check(interrupted.InboxInf == "wpdmtp.inf" && !File.Exists(rig.Paths.DriverFile));
+        command.Remove(interrupted.RollbackFile!, null);
+        Check(rig.Operations.SequenceEqual(["/add-driver", "/delete-driver"]));
+
+        rig.AfterStaging = null;
+        rig.DevicesList = [wpd];
+        rig.Operations.Clear();
+        command.Install(rig.Bin);
+        var state = FilterReceipt.Read(rig.Paths.Journal);
+        Check(state.AppleInf is null && state.InboxInf == "wpdmtp.inf" && state.LibusbInf == "oem42.inf");
+        Check(rig.Operations.SequenceEqual(["/add-driver", "install"]));
+        foreach (var invalid in new[] { state with { InboxInf = "usb.inf" }, state with { AppleInf = "oem1.inf" },
+            state with { LibusbInf = "wpdmtp.inf" } })
+        {
+            invalid.Save(rig.Paths.Journal);
+            Fails(() => command.Remove(state.RollbackFile!, null), "Invalid rollback data");
+        }
+        state.Save(rig.Paths.Journal);
+        rig.Bindings = [new(Ipad, FilterBindingKind.Upper), new(Ipad, FilterBindingKind.Stack)];
+        command.Remove(state.RollbackFile!, null);
+        Fails(() => command.Remove(state.RollbackFile!, null), "Reconnect");
+        rig.Bindings = [];
+        command.Remove(state.RollbackFile!, null);
+        Check(rig.Operations.SequenceEqual(["/add-driver", "install", "uninstall", "/delete-driver"]));
+        Check(!File.Exists(rig.Paths.Journal) && !File.Exists(rig.Paths.DriverFile));
+    }
+
+    internal static void WpdTrial()
+    {
+        using var rig = new Rig();
+        using var output = new StringWriter();
+        var commands = new ChargeCommands(rig, rig.Paths.UserData, Coordination(rig), "mock", output, TextWriter.Null);
+        void Trial() => commands.Trial(1000, TimeSpan.Zero, CancellationToken.None, requireWpd: true);
+        Fails(() => commands.Check(wpdGetStatus: true), "requires Microsoft WPD");
+        Fails(Trial, "Expected Microsoft WPD");
+        Check(rig.OpenCount == 0);
+
+        rig.DevicesList = [WpdDevice()];
+        commands.Check();
+        Check(rig.StatusReads == 0 && rig.Requests.IsEmpty && output.ToString().Contains("Microsoft WPD"));
+        commands.Check(wpdGetStatus: true);
+        Check(rig.StatusReads == 1 && output.ToString().Contains("GET_STATUS_OK 0x0001") && rig.Requests.IsEmpty);
+        commands.Restore(CancellationToken.None);
+        Check(rig.Requests.SequenceEqual([0]));
+        rig.Requests.Clear();
+        Fails(Trial, "No confirmed current limit");
+        commands.ConfirmPort(1000);
+        Fails(() => commands.Trial(2000, TimeSpan.Zero, CancellationToken.None), "confirmed limit");
+        Check(rig.Requests.IsEmpty);
+        Trial();
+        Check(rig.Requests.SequenceEqual([500, 0]));
+        rig.Requests.Clear();
+        rig.FailNextTransfer = true;
+        Fails(Trial, "transfer interrupted");
+        Check(rig.Requests.SequenceEqual([500, 0]));
+    }
+
+    internal static void WpdDailyCharging()
+    {
+        using var rig = new Rig();
+        var state = new ChargeRequestState(rig.Paths.UserData);
+        var commands = new ChargeCommands(rig, rig.Paths.UserData, Coordination(rig), "mock",
+            TextWriter.Null, TextWriter.Null, state);
+        var device = WpdDevice();
+        rig.DevicesList = [device];
+        var target = commands.Target(device);
+        Check(target.MicrosoftWpd);
+        Fails(() => commands.Enable(2000), "No confirmed current limit");
+        commands.ConfirmPort(1000, target);
+        Fails(() => commands.Enable(1500, target), "exceeds");
+        Check(rig.OpenCount == 0 && rig.Requests.IsEmpty);
+
+        commands.ConfirmPort(2000);
+        commands.Enable(2000);
+        Check(rig.Requests.SequenceEqual([1500]) && state.Read(target) is { LimitMa: 2000, Trial: false });
+        var composite = device with { Service = "usbccgp", DriverInf = "oem11.inf" };
+        rig.DevicesList = [composite];
+        Check(state.Read(commands.Target(composite)) is null);
+        Fails(() => commands.Enable(2000, target), "USB connection changed");
+        rig.DevicesList = [device];
+        commands.Restore(CancellationToken.None, target);
+        Check(state.Read(target) is { LimitMa: 500, Trial: false });
+        commands.Enable(1500, target);
+        Check(state.Read(target) is { LimitMa: 1500 });
+        rig.FailNextTransfer = true;
+        Fails(() => commands.Enable(1000), "transfer interrupted");
+        Check(rig.Requests.SequenceEqual([1500, 0, 1000, 500, 0]));
+        Check(state.Read(target) is { LimitMa: 500 } && rig.StatusReads == 0);
+    }
+
+    internal static void AutomaticAfterRestore()
+    {
+        using var rig = new Rig();
+        var device = WpdDevice();
+        rig.DevicesList = [device];
+        ChargeCommands Session() => new(rig, rig.Paths.UserData, Coordination(rig), "mock",
+            TextWriter.Null, Console.Error, new ChargeRequestState(rig.Paths.UserData));
+        var cli = Session();
+        var target = cli.Target(device);
+        cli.ConfirmPort(2000);
+        var gui = Session();
+        cli.Restore(CancellationToken.None);
+        gui.Enable(2000, target, automatic: true);
+        Session().Enable(2000, target, automatic: true);
+        Check(rig.Requests.SequenceEqual([0]));
+
+        cli.Trial(1000, TimeSpan.Zero, CancellationToken.None);
+        gui.Enable(2000, target, automatic: true);
+        Check(rig.Requests.SequenceEqual([0, 500, 0]));
+        gui.Enable(1000, target);
+        Session().Enable(2000, target, automatic: true);
+        Check(rig.Requests.SequenceEqual([0, 500, 0, 500]));
+
+        rig.DevicesList = [device with { Arrival = 42 }];
+        var next = cli.Target(rig.DevicesList.Single());
+        gui.Enable(2000, next, automatic: true);
+        Session().Enable(2000, next, automatic: true);
+        Check(rig.Requests.SequenceEqual([0, 500, 0, 500, 1500]));
+
+        var history = new ChargeRequestState(rig.Paths.UserData);
+        history.Record(next, 500, false, pending: true);
+        Check(history.Read(next) is null && !history.CanApplyAutomatically(next));
+        File.WriteAllText(Path.Combine(rig.Paths.UserData, "LastChargeRequest.json"), "{}");
+        Fails(() => gui.Enable(2000, next, automatic: true), "Invalid charging history");
+        cli.Restore(CancellationToken.None);
+        Check(history.Read(next) is { LimitMa: 500 } && rig.Requests.Count == 6);
+    }
+
+    internal static void RecheckAfterOpen()
+    {
+        using var rig = new Rig();
+        var device = WpdDevice();
+        rig.DevicesList = [device];
+        var commands = new ChargeCommands(rig, rig.Paths.UserData, Coordination(rig), "mock", TextWriter.Null, TextWriter.Null);
+        commands.ConfirmPort(2000);
+        foreach (var changed in new[] { device with { LocationPaths = [SecondPort] },
+                     device with { Arrival = 42 }, device with { Service = "usbccgp" } })
+        {
+            rig.DevicesList = [device];
+            rig.AfterOpen = () => rig.DevicesList = [changed];
+            Fails(() => commands.Enable(2000), "USB connection changed");
+            rig.DevicesList = [device];
+            Fails(() => commands.Trial(1000, TimeSpan.Zero, CancellationToken.None), "USB connection changed");
+        }
+        rig.DevicesList = [device];
+        rig.AfterOpen = () => rig.DevicesList = [device with { UpperFilters = ["other"] }];
+        Fails(() => commands.Enable(2000), "USB driver changed");
+        Check(rig.Requests.IsEmpty && rig.OpenCount == 7 && rig.CloseCount == 7);
+    }
+
+    private static IChargeCoordination Coordination(Rig rig)
+    {
+        if (OperatingSystem.IsWindows())
+            return new WindowsChargeCoordination(rig.Paths.ChargeLock, @"Local\LegacyIpadCharge-test-" + Guid.NewGuid());
+        if (OperatingSystem.IsLinux())
+            return new LinuxChargeCoordination(rig.Paths.UserData);
+        throw new PlatformNotSupportedException();
+    }
+
     internal static void Charging()
     {
         using var rig = new Rig();
-        if (OperatingSystem.IsWindows())
-            RunCharging(rig, new WindowsChargeCoordination(rig.Paths.ChargeLock, @"Local\LegacyIpadCharge-test-" + Guid.NewGuid()));
-        else if (OperatingSystem.IsLinux())
-            RunCharging(rig, new LinuxChargeCoordination(rig.Paths.UserData));
-    }
-
-    private static void RunCharging(Rig rig, IChargeCoordination coordination)
-    {
-        var commands = new ChargeCommands(rig, rig.Paths.UserData, coordination, "mock", TextWriter.Null, TextWriter.Null);
+        var coordination = Coordination(rig);
+        var commands = new ChargeCommands(rig, rig.Paths.UserData, coordination, "mock", TextWriter.Null, Console.Error,
+            new ChargeRequestState(rig.Paths.UserData));
+        var shared = new ChargeRequestState(rig.Paths.UserData);
         commands.Check();
         rig.DevicesList = [Device(Candidate)];
         Fails(() => commands.Enable(2000), "No confirmed current limit");
@@ -57,13 +289,25 @@ internal static class LibusbWorkflowTests
         var oldProfile = Path.Combine(rig.Paths.UserData, "PortLimits", hash + ".txt");
         Directory.CreateDirectory(Path.GetDirectoryName(oldProfile)!);
         File.WriteAllText(oldProfile, "2000");
-        rig.DevicesList = [Device(Candidate) with { LocationPaths = [FirstPort.ToLowerInvariant(), FirstPort] }];
-        commands.Enable(2000);
+        rig.DevicesList = [Device(Candidate) with { LocationPaths = [FirstPort.ToLowerInvariant(), FirstPort], Arrival = 41 }];
+        var target = commands.Target(rig.DevicesList.Single());
+        Check(commands.PortLimit(rig.DevicesList.Single()) == 2000);
+        Fails(() => commands.Enable(2000, target with { Arrival = 42 }), "USB connection changed");
+        Fails(() => commands.ConfirmPort(1000, target with { PortPath = SecondPort }), "USB connection changed");
+        Check(commands.PortLimit(rig.DevicesList.Single()) == 2000);
+        Check(rig.Requests.IsEmpty && rig.OpenCount == 1);
+        commands.Enable(2000, target);
+        Check(shared.Read(target) is { LimitMa: 2000, Trial: false });
+        Check(shared.Read(target with { Arrival = 42 }) is null);
+        Check(shared.Read(target with { PortPath = SecondPort }) is null);
+        Check(shared.Read(target with { InstanceId = Ipad }) is null);
         commands.Restore(CancellationToken.None);
+        Check(shared.Read(target) is { LimitMa: 500, Trial: false });
         Check(rig.Requests.SequenceEqual([1500, 0]));
 
         rig.Requests.Clear();
-        rig.DevicesList = [Device(Candidate) with { LocationPaths = [SecondPort] }];
+        rig.DevicesList = [Device(Candidate) with { LocationPaths = [SecondPort], Arrival = 42 }];
+        var trialTarget = commands.Target(rig.DevicesList.Single());
         commands.ConfirmPort(1000);
         Fails(() => commands.Enable(2000), "confirmed limit of 1000");
         Check(rig.Requests.IsEmpty);
@@ -74,14 +318,25 @@ internal static class LibusbWorkflowTests
         rig.FailNextTransfer = true;
         Fails(() => commands.Enable(1000), "transfer interrupted");
         Check(rig.Requests.SequenceEqual([500, 0]));
+        Check(shared.Read(trialTarget) is { LimitMa: 500, Trial: false });
 
         rig.Requests.Clear();
         using var ready = new ManualResetEventSlim();
         rig.TransferObserved = offset => { if (offset > 0) ready.Set(); };
         var trial = Task.Run(() => commands.Trial(1000, TimeSpan.FromSeconds(8), CancellationToken.None));
         Check(ready.Wait(TimeSpan.FromSeconds(4)));
+        var seen = SpinWait.SpinUntil(() => shared.Read(trialTarget) is { LimitMa: 1000, Trial: true }, TimeSpan.FromSeconds(2));
+        IOException? busy = null;
+        if (OperatingSystem.IsWindows())
+        {
+            try { commands.Check(trialTarget); }
+            catch (IOException error) when (((WindowsChargeCoordination)coordination).TrialHoldsLock(error)) { busy = error; }
+        }
         commands.Restore(CancellationToken.None);
         Check(trial.Wait(TimeSpan.FromSeconds(4)));
+        Check(seen);
+        if (OperatingSystem.IsWindows())
+            Check(busy is not null && !((WindowsChargeCoordination)coordination).TrialHoldsLock(busy));
         Check(rig.Requests.SequenceEqual([500, 0, 0]));
 
         rig.Requests.Clear();
@@ -211,6 +466,61 @@ internal static class LibusbWorkflowTests
         return folder;
     }
 
+    internal static void FilterRuntime()
+    {
+        using var rig = new Rig { RuntimeAvailable = false };
+        var command = new FilterInstallation(rig, rig.Paths, TextWriter.Null);
+        Fails(() => command.Install(rig.Bin), "VCRUNTIME140.dll");
+        rig.DevicesList = [WpdDevice() with { UpperFilters = [] }];
+        Fails(() => command.Install(rig.Bin), "Redistributable x64");
+        Check(rig.Operations.Count == 0 && !File.Exists(rig.Paths.Journal) && !File.Exists(rig.Paths.DriverFile));
+        Check(!Directory.Exists(Path.Combine(rig.Paths.UserData, "Backups")));
+
+        rig.RuntimeAvailable = true;
+        command.Install(rig.Bin, requireWpd: true);
+        var receipt = FilterReceipt.Read(rig.Paths.Journal).RollbackFile!;
+        rig.RuntimeAvailable = false;
+        rig.Bindings = [new(Ipad, FilterBindingKind.Upper)];
+        Fails(() => command.Remove(receipt, null), "VCRUNTIME140.dll");
+        Check(rig.Operations.SequenceEqual(["/add-driver", "install"]));
+        // A staged package with no binding can still be cleaned up without install-filter.exe.
+        rig.Bindings = [];
+        command.Remove(receipt, null);
+        Check(!File.Exists(rig.Paths.Journal) && !File.Exists(rig.Paths.DriverFile));
+    }
+
+    internal static void ReadOnlyDriver()
+    {
+        using var rig = new Rig();
+        var source = new FileInfo(Path.Combine(rig.Bin, "amd64", "libusb0.sys"));
+        var copy = new FileInfo(rig.Paths.DriverFile);
+        var command = new FilterInstallation(rig, rig.Paths, TextWriter.Null);
+        source.IsReadOnly = true;
+        try
+        {
+            command.Install(rig.Bin);
+            source.Refresh();
+            Check(source.IsReadOnly && !copy.IsReadOnly);
+            var receipt = FilterReceipt.Read(rig.Paths.Journal).RollbackFile!;
+            copy.IsReadOnly = true;
+            rig.UnmatchedFile = copy.FullName;
+            Fails(() => command.Remove(receipt, null), "does not match the tested release");
+            copy.Refresh();
+            Check(copy.IsReadOnly);
+            rig.UnmatchedFile = null;
+            command.Remove(receipt, null);
+            Check(!File.Exists(copy.FullName) && !File.Exists(rig.Paths.Journal));
+            source.Refresh();
+            Check(source.IsReadOnly);
+        }
+        finally
+        {
+            source.IsReadOnly = false;
+            if (File.Exists(copy.FullName))
+                copy.IsReadOnly = false;
+        }
+    }
+
     internal static void Installation()
     {
         using var rig = new Rig();
@@ -328,9 +638,14 @@ internal static class LibusbWorkflowTests
         internal DriverService? LibusbService { get; set; }
         internal string? UnmatchedFile { get; set; }
         internal bool ClassFilter { get; set; }
+        internal bool RuntimeAvailable { get; set; } = true;
         internal bool FailStaging { get; set; }
+        internal Action? AfterStaging { get; set; }
+        internal int StatusReads { get; private set; }
         internal bool FailNextTransfer { get; set; }
         internal int OpenCount { get; private set; }
+        internal int CloseCount { get; private set; }
+        internal Action? AfterOpen { get; set; }
         internal Action<int>? TransferObserved { get; set; }
         internal Func<ChargeDevice, string?> GetPortPath { get; set; } = ChargingIpad.WindowsPortPath;
 
@@ -339,12 +654,14 @@ internal static class LibusbWorkflowTests
         public DriverPackage[] Packages() => StoredPackages;
         public DriverService? Service(string name) => name == "libusb0" ? LibusbService : null;
         public bool HasClassFilter() => ClassFilter;
+        public bool HasFilterRuntime() => RuntimeAvailable;
         public FilterBinding[] FilterBindings() => Bindings;
         public bool MatchesHash(string path, string expected) => File.Exists(path) && path != UnmatchedFile;
 
         public IChargeConnection Open(ChargeDevice device)
         {
             OpenCount++;
+            AfterOpen?.Invoke();
             return new MockConnection(this);
         }
 
@@ -367,6 +684,7 @@ internal static class LibusbWorkflowTests
                 case "/add-driver":
                     Check(File.Exists(Paths.Journal));
                     StoredPackages = [new DriverPackage("oem42.inf", StoreInf)];
+                    AfterStaging?.Invoke();
                     return FailStaging ? 1 : 0;
                 case "install":
                     var receipt = FilterReceipt.Read(Paths.Journal);
@@ -396,7 +714,8 @@ internal static class LibusbWorkflowTests
         private sealed class MockConnection(Rig rig) : IChargeConnection
         {
             public void Send(int offsetMa) => rig.Send(offsetMa);
-            public void Dispose() { }
+            public ushort GetStatus() { rig.StatusReads++; return 1; }
+            public void Dispose() => rig.CloseCount++;
         }
     }
 }

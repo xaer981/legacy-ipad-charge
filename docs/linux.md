@@ -101,7 +101,7 @@ Include the Linux distribution and kernel, iPad model, iOS version, USB path, an
 
 ## Build from source
 
-Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and `python3`. Run these commands from the source checkout.
+Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and `python3`. The full solution also compiles the Windows GUI and may download Windows targeting packs. The Linux archive includes only the CLI. To build just the CLI and its tests, replace `LegacyIpadCharge.slnx` below with `tests/LegacyIpadCharge.Tests` and use `-p:Platform=AnyCPU`.
 
 ```bash
 dotnet build LegacyIpadCharge.slnx '-p:Platform=Any CPU' -warnaserror

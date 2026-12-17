@@ -122,6 +122,9 @@ var tests = new (string Name, Action Run)[]
         var capability = UsbTransportCapabilities.Assess([withWinUsb]);
         Equal(true, capability.WinUsbServiceSeen);
         Equal("ReadOnly", capability.State);
+        var wpd = UsbTransportCapabilities.Assess([device with { Device = node with { MicrosoftWpd = true } }]);
+        Equal("ReadOnly", wpd.State);
+        Equal(true, wpd.Reason.Contains("Microsoft WPD"));
     }),
     ("SSH monitoring continues after a failed sample", () =>
     {
@@ -145,8 +148,16 @@ var tests = new (string Name, Action Run)[]
         Equal(true, messages.ToString().Contains("sample lost", StringComparison.Ordinal));
     }),
     ("libusb request bytes and device identity", LibusbWorkflowTests.RequestsAndDevices),
+    ("Windows PCI and ACPI aliases share one guarded USB port rating", LibusbWorkflowTests.WindowsPortAliases),
+    ("Missing Visual C++ runtime blocks the filter tool before staging", LibusbWorkflowTests.FilterRuntime),
+    ("Read-only driver sources and rollback of old read-only copies", LibusbWorkflowTests.ReadOnlyDriver),
     ("Charging limits, timed restore, and interrupted requests", LibusbWorkflowTests.Charging),
+    ("Manual limits and trial restore survive GUI restarts", LibusbWorkflowTests.AutomaticAfterRestore),
+    ("Opening a handle rechecks the port, arrival and driver", LibusbWorkflowTests.RecheckAfterOpen),
     ("Existing rollback files and recoverable filter installation", LibusbWorkflowTests.Installation),
+    ("Microsoft WPD detection, driver switch and rollback", LibusbWorkflowTests.WpdInstallation),
+    ("Microsoft WPD status, trial guards and restore", LibusbWorkflowTests.WpdTrial),
+    ("Microsoft WPD daily charging and shared request state", LibusbWorkflowTests.WpdDailyCharging),
     ("Rollback protects unrelated and active driver bindings", LibusbWorkflowTests.Rollback),
     ("SSH destination validation", () =>
     {
