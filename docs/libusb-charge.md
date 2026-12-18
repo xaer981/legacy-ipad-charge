@@ -11,17 +11,20 @@ Run `legacy-ipad-charge-gui.exe` without arguments from the extracted Windows ZI
 1. Connect one [listed iPad](compatibility.md). For limit changes, look for **Filter ready**. If the filter is missing, [install libusb-win32 1.4.0.2 x64](#install-the-device-filter) and reconnect the iPad to the same port.
 2. [Check the port, cable and adapter](#check-the-usb-port). If the port is unconfirmed, select **Confirm port…**. Under **Verified limit**, choose the highest setting that every component supports at 5 V with data. **Confirm rating** saves the rating for this USB path. Charging stays unchanged.
 3. Under **Charging limit**, select **1.0 A**, **1.5 A** or **2.0 A** within that rating. For example, choose **1.0 A** and click **Apply 1.0 A**. With Microsoft WPD, look for **Last request** and [check charging on the iPad](#stock-ios). With Apple telemetry, compare **Reported limit** to your request. For a timed first test, use the [CLI trial](#charging-commands).
-4. Choose **Restore 0.5 A** to return to the standard limit. Closing the window exits the app and leaves the current setting in place.
+4. Choose **Restore 0.5 A** to return to the standard limit. Exiting the app stops monitoring and leaves the current limit in place until disconnection.
 
 **Daily use**
 
-- **Start with Windows** opens the app at sign-in. **Apply on reconnect** saves a separate preference for this iPad, USB path and driver. The GUI can apply the saved limit at launch or on reconnect if the filter and port are ready and this connection has no recorded request.
+- **Start with Windows** starts the app in the system tray at sign-in in v0.4.1 and later. If you enabled it in an older version, switch it off and back on in the new app. Launch the app normally to bring its window back.
+- **Apply on reconnect** saves a separate preference for this iPad, USB path and driver. The GUI can apply the saved limit at launch or on reconnect if the filter and port are ready and this connection has no recorded request.
 - **Restore 0.5 A** pauses automatic charging for this connection. The same applies after a CLI trial or a manual change to another limit. Reopening the GUI keeps the manual choice. To raise the limit again, click **Apply** or reconnect the iPad. Turn off **Apply on reconnect** to keep it off across connections.
 - Use both programs from the same version under the same Windows account. The GUI and CLI share the last request in `%LOCALAPPDATA%\LegacyIpadCharge\LastChargeRequest.json`. Keep this file private. It contains the USB instance ID and port path. Older CLI versions cannot share their requests with the GUI.
 - A switch between Apple USB and Microsoft WPD pauses the saved preference. Check the filter and port, then clear the old setting and save the new one if needed.
 - **Virtual machines.** The GUI disables automatic charging on detected guests or when it cannot read the PC model. Detection uses firmware identifiers and can miss a VM. Leave automation off for USB passthrough. Before any manual test, check the physical port, cable and adapter again.
 - Before switching cables or adapters, turn off **Apply on reconnect** and restore **0.5 A**. Check the new hardware, then use **Device details → Change port rating…** to update a saved rating. Windows may reuse the same USB path.
-- Minimize to keep the app running in the system tray. Click the tray icon to reopen it. Right-click for **Open window**, **Restore 0.5 A** or **Exit**.
+- **Close (×) or Alt+F4** in v0.4.1 and later asks whether to keep running in the system tray. **Yes, keep in tray** keeps monitoring active. **No, exit** quits the app. Press **Esc** or close the prompt to return to the window. In v0.4.0, closing the window exits immediately.
+- Select **Remember my choice** to skip the prompt next time. Under **Device details → When I close the window**, choose **Ask every time**, **Keep in system tray** or **Exit the app**.
+- **Minimize** sends the app to the tray without asking. Click the tray icon to reopen it. Right-click for **Open window**, **Restore 0.5 A** or **Exit**. **Exit** always skips the prompt.
 - Open **Device details** for the USB ID, filter version, Apple USB readings status and last successful request. **Theme** follows Windows by default, with **Light** and **Dark** overrides.
 
 <details>
@@ -38,6 +41,15 @@ Shortcuts work while the app window is active and the corresponding control is v
 | `Alt+N` | Toggle **Apply on reconnect** |
 | `Alt+D` | Show or hide **Device details** |
 | `Alt+F` | Refresh the status while **Device details** is open |
+
+While the close prompt is open, shortcuts apply to the prompt only.
+
+| Shortcut | Action |
+| --- | --- |
+| `Alt+Y` | Keep the app in the system tray |
+| `Alt+N` | Exit the app |
+| `Alt+R` | Toggle **Remember my choice** |
+| `Esc` | Dismiss the prompt without saving a choice |
 
 </details>
 

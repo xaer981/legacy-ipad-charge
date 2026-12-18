@@ -151,6 +151,47 @@ internal static class GuiSmokeTest
         Check(!window.IsLoaded && window.Icon is not null, "standalone resources");
         CheckSetup(window, wpd, wpdTarget);
         CheckSession();
+        CheckCloseOptions(window);
+    }
+
+    private static void CheckCloseOptions(MainWindow window)
+    {
+        Check(DesktopSettings.CurrentCommand == $"\"{Environment.ProcessPath}\" --startup", "tray startup command");
+        Check(window.ClosePreference.SelectedIndex == (int)CloseAction.Ask, "ask before closing");
+        var dismissed = new ClosePrompt();
+        Check(dismissed.Remember.IsChecked == false && dismissed.KeepButton.IsDefault, "default tray choice");
+        // WPF can report Enter instead of Y for a default button. Test the mnemonic separately.
+        dismissed.KeepButton.IsDefault = false;
+        CheckKey(dismissed.KeepButton, "Y", "Yes, keep in tray");
+        CheckKey(dismissed.ExitButton, "N", "No, exit");
+        CheckKey(dismissed.Remember, "R", "Remember my choice");
+        dismissed.Close();
+        Check(dismissed.Choice == CloseAction.Ask, "dismissing the prompt keeps the window open");
+
+        var folder = Directory.CreateTempSubdirectory("legacy-ipad-close-");
+        try
+        {
+            var settings = new DesktopSettings(folder.FullName);
+            Check(settings.LoadCloseAction() == CloseAction.Ask, "first close");
+            foreach (var choice in new[] { CloseAction.Tray, CloseAction.Exit })
+            {
+                var dialog = new ClosePrompt();
+                var button = choice == CloseAction.Tray ? dialog.KeepButton : dialog.ExitButton;
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(dialog.Choice == choice, "close prompt response");
+                settings.SaveCloseAction(choice);
+                Check(new DesktopSettings(folder.FullName).LoadCloseAction() == choice, "remember close choice");
+            }
+            settings.SaveCloseAction(CloseAction.Ask);
+            Check(settings.LoadCloseAction() == CloseAction.Ask, "reset close preference");
+            File.WriteAllText(Path.Combine(folder.FullName, "CloseAction.txt"), "invalid");
+            Check(settings.LoadCloseAction() == CloseAction.Ask, "invalid preference falls back to asking");
+        }
+        finally
+        {
+            File.Delete(Path.Combine(folder.FullName, "CloseAction.txt"));
+            folder.Delete();
+        }
     }
 
     private static void CheckSession()

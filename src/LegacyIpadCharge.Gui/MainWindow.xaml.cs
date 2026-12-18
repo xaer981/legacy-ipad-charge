@@ -38,6 +38,10 @@ public partial class MainWindow : Window
     private string? actionError;
     private string? settingsError;
     private TrayIcon? tray;
+    private CloseAction closeAction;
+    private bool closePending;
+    private bool exiting;
+    private bool monitoring;
 
     public MainWindow()
     {
@@ -61,16 +65,11 @@ public partial class MainWindow : Window
         timer.Tick += async (_, _) => await RefreshAsync();
         Closed += (_, _) =>
         {
+            monitoring = false;
             timer.Stop();
             tray?.Dispose();
             tray = null;
         };
-    }
-
-    internal void StartMonitoring()
-    {
-        Loaded += WindowLoaded;
-        Show();
     }
 
     // SizeToContent expands downwards when a notice or Device details opens.
@@ -90,16 +89,15 @@ public partial class MainWindow : Window
     private int Limit => MilliAmps((ComboBoxItem)CurrentLimit.SelectedItem);
     private bool Raised => status.Request is { LimitMa: > 500 } || telemetry?.LimitMa > 500;
 
-    private async void WindowLoaded(object sender, RoutedEventArgs e)
+    internal async void StartMonitoring(bool startInTray)
     {
-        Loaded -= WindowLoaded;
         automaticAllowed = AutomaticCharge.PhysicalHost();
         try
         {
             var startup = DesktopSettings.StartupCommand();
             StartupCheckbox.IsChecked = startup is not null;
             if (startup is not null && !string.Equals(startup, DesktopSettings.CurrentCommand, StringComparison.OrdinalIgnoreCase))
-                settingsError = "Startup points to a different copy. Turn it off and on to use this copy.";
+                settingsError = "Turn Start with Windows off and back on to start this version in the tray.";
             automatic = settings.LoadAutomaticCharge();
             var theme = settings.LoadTheme();
             Appearance.SelectedIndex = theme switch { "Light" => 1, "Dark" => 2, _ => 0 };
@@ -107,16 +105,24 @@ public partial class MainWindow : Window
         }
         catch (Exception error) when (ExpectedFailure(error)) { settingsError = error.Message; }
         Appearance.SelectionChanged += AppearanceChanged;
+        try { closeAction = settings.LoadCloseAction(); }
+        catch (Exception error) when (ExpectedFailure(error)) { settingsError = error.Message; }
+        ClosePreference.SelectedIndex = (int)closeAction;
+        ClosePreference.SelectionChanged += ClosePreferenceChanged;
         try
         {
-            tray = new TrayIcon(OpenWindow, RestoreAsync, Close);
+            tray = new TrayIcon(OpenWindow, RestoreAsync, ExitApp);
         }
         catch (Exception error) when (ExpectedFailure(error))
         {
             settingsError = $"Tray unavailable. Minimize will use the taskbar. {error.Message}";
+            ClosePreference.IsEnabled = false;
         }
+        monitoring = true;
+        if (!startInTray || tray is null)
+            Show();
         await RefreshAsync();
-        if (IsLoaded)
+        if (monitoring)
             timer.Start();
     }
 
@@ -158,7 +164,7 @@ public partial class MainWindow : Window
             SetStatus(await Task.Run(ReadStatus));
             if (!changingCharge && pendingSetup is null && status.Target is { } attached &&
                 automatic is { } saved && saved.CanApply(status) &&
-                lastAutoAttempt != attached && IsLoaded)
+                lastAutoAttempt != attached && monitoring)
             {
                 automaticStarted = true;
                 changingCharge = true;
@@ -314,7 +320,7 @@ public partial class MainWindow : Window
 
     private async Task RefreshTelemetryAsync()
     {
-        if (!IsLoaded || changingCharge || readingTelemetry || status.MicrosoftWpd || status.Target is not { } target ||
+        if (!monitoring || changingCharge || readingTelemetry || status.MicrosoftWpd || status.Target is not { } target ||
             Environment.TickCount64 < nextTelemetryRead)
             return;
 
@@ -324,7 +330,7 @@ public partial class MainWindow : Window
         try
         {
             var sample = await AppleUsbTelemetry.ReadAsync(target.InstanceId);
-            if (IsLoaded && !changingCharge && generation == telemetryGeneration)
+            if (monitoring && !changingCharge && generation == telemetryGeneration)
                 ShowTelemetry(sample);
         }
         finally { readingTelemetry = false; }
@@ -468,10 +474,82 @@ public partial class MainWindow : Window
         catch (Exception error) when (ExpectedFailure(error)) { settingsError = error.Message; Render(); }
     }
 
+    private void ClosePreferenceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        var choice = (CloseAction)ClosePreference.SelectedIndex;
+        if (choice == closeAction)
+            return;
+        try
+        {
+            settings.SaveCloseAction(choice);
+            closeAction = choice;
+            settingsError = null;
+        }
+        catch (Exception error) when (ExpectedFailure(error))
+        {
+            ClosePreference.SelectedIndex = (int)closeAction;
+            settingsError = $"Could not save your close preference. {error.Message}";
+            Page.ScrollToTop();
+        }
+        Render();
+    }
+
+    internal void EndSession() => exiting = true;
+
+    private void ExitApp()
+    {
+        if (changingCharge)
+            return;
+        exiting = true;
+        Close();
+    }
+
     protected override void OnClosing(CancelEventArgs e)
     {
-        e.Cancel = changingCharge;
         base.OnClosing(e);
+        if (e.Cancel || exiting)
+            return;
+        if (changingCharge || closePending)
+        {
+            e.Cancel = true;
+            return;
+        }
+        if (tray is null || closeAction == CloseAction.Exit)
+            return;
+
+        // WPF cannot hide a window during its Closing event.
+        e.Cancel = true;
+        closePending = true;
+        Dispatcher.InvokeAsync(ResolveClose);
+    }
+
+    private void ResolveClose()
+    {
+        try
+        {
+            if (exiting || !IsVisible || tray is null)
+                return;
+            var choice = closeAction;
+            if (choice == CloseAction.Ask)
+            {
+                var prompt = new ClosePrompt { Owner = this };
+                prompt.ShowDialog();
+                choice = prompt.Choice;
+                if (exiting || choice == CloseAction.Ask)
+                    return;
+                if (prompt.Remember.IsChecked == true)
+                {
+                    ClosePreference.SelectedIndex = (int)choice;
+                    if (choice != closeAction)
+                        return;
+                }
+            }
+            if (choice == CloseAction.Tray)
+                Hide();
+            else
+                ExitApp();
+        }
+        finally { closePending = false; }
     }
 
     private static bool ExpectedFailure(Exception error) => error is IOException or Win32Exception or UnauthorizedAccessException or

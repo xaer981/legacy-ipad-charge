@@ -38,8 +38,9 @@ public partial class App : Application
             return;
         }
 
-        // Only a launch without arguments may start monitoring or apply a saved limit.
-        if (e.Args.Length != 0)
+        // Only a normal launch or the exact Windows sign-in command may start monitoring.
+        var startInTray = e.Args is [DesktopSettings.StartupArgument];
+        if (e.Args.Length != 0 && !startInTray)
         {
             const string help = "Run legacy-ipad-charge-gui.exe without arguments to open the window.\n" +
                 "Use legacy-ipad-charge.exe --help for CLI commands, including charge restore.";
@@ -58,7 +59,8 @@ public partial class App : Application
         instance = new Mutex(false, @"Local\LegacyIpadCharge.Gui", out var created);
         if (!created)
         {
-            reopen.Set();
+            if (!startInTray)
+                reopen.Set();
             Shutdown();
             return;
         }
@@ -67,7 +69,8 @@ public partial class App : Application
         MainWindow = window;
         listener = ThreadPool.RegisterWaitForSingleObject(reopen,
             (_, _) => Dispatcher.InvokeAsync(window.OpenWindow), null, Timeout.Infinite, false);
-        window.StartMonitoring();
+        SessionEnding += (_, _) => window.EndSession();
+        window.StartMonitoring(startInTray);
     }
 
     [DllImport("kernel32.dll")]
