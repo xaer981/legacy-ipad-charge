@@ -39,12 +39,25 @@ internal sealed record AutomaticCharge(string InstanceId, string PortPath, int L
     }
 }
 
+internal enum CloseAction { Ask, Tray, Exit }
+
 internal sealed class DesktopSettings(string userData)
 {
+    internal const string StartupArgument = "--startup";
     private const string StartupKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string StartupName = "Legacy iPad USB Charging";
     private readonly string autoChargeFile = Path.Combine(userData, "AutomaticCharge.json");
     private readonly string themeFile = Path.Combine(userData, "Appearance.txt");
+    private readonly string closeFile = Path.Combine(userData, "CloseAction.txt");
+
+    internal CloseAction LoadCloseAction() => (File.Exists(closeFile) ? File.ReadAllText(closeFile) : null) switch
+    {
+        nameof(CloseAction.Tray) => CloseAction.Tray,
+        nameof(CloseAction.Exit) => CloseAction.Exit,
+        _ => CloseAction.Ask
+    };
+
+    internal void SaveCloseAction(CloseAction action) => LibusbFiles.WriteAtomic(closeFile, action.ToString());
 
     internal string LoadTheme()
     {
@@ -71,7 +84,7 @@ internal sealed class DesktopSettings(string userData)
         return key?.GetValue(StartupName) as string;
     }
 
-    internal static string CurrentCommand => $"\"{Environment.ProcessPath}\"";
+    internal static string CurrentCommand => $"\"{Environment.ProcessPath}\" {StartupArgument}";
 
     internal static void SetStartup(bool enabled)
     {

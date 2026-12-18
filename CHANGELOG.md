@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Renamed **Apply on reconnect** to **Apply automatically**. The saved limit works at app startup and on every matching connection. The app now shows when a manual override pauses it.
+- Closing the Windows app now asks whether to keep it running in the system tray. Select **Remember my choice** to skip the prompt next time. Change it in **Device details → When I close the window**.
+- **Start with Windows** now starts in the tray. If you enabled it in an earlier version, switch it off and back on in the new app. **Exit** in the tray still quits directly.
+
 ## 0.4.0
 
 - Install the per-device charging filter from the Windows desktop app. The app checks the libusb-win32 1.4.0.2 ZIP against a pinned SHA-256 hash and requests administrator approval for setup.

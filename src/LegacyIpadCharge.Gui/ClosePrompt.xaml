@@ -1,0 +1,32 @@
+<Window x:Class="LegacyIpadCharge.Gui.ClosePrompt"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Legacy iPad USB Charging" Icon="Charge.ico" Width="440" SizeToContent="Height"
+        ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource ApplicationBackgroundBrush}" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" UseLayoutRounding="True"
+        FocusManager.FocusedElement="{Binding ElementName=KeepButton}" KeyDown="PromptKeyDown">
+    <StackPanel>
+        <StackPanel Margin="24,20,24,16">
+            <TextBlock Text="Keep running in the system tray?" TextWrapping="Wrap" FontSize="20" FontWeight="SemiBold" />
+            <TextBlock Margin="0,10,0,14" TextWrapping="Wrap"
+                       Text="The app can still detect your iPad when you reconnect it. Exiting stops monitoring and leaves the current charging limit in place." />
+            <CheckBox x:Name="Remember" Content="_Remember my choice" />
+        </StackPanel>
+        <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" Padding="24,16"
+                BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="KeepButton" IsDefault="True" Click="Choose" AutomationProperties.Name="Yes, keep in tray"
+                        Style="{DynamicResource AccentButtonStyle}" HorizontalAlignment="Stretch">
+                    <AccessText Text="_Yes, keep in tray" />
+                </Button>
+                <Button x:Name="ExitButton" Content="_No, exit" Grid.Column="2" Click="Choose" HorizontalAlignment="Stretch" />
+            </Grid>
+        </Border>
+    </StackPanel>
+</Window>

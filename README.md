@@ -220,7 +220,9 @@ The tested setup used **Windows 11 x64** and **jailbroken iOS 9.3.5**. Hardware 
 
 ## Daily use
 
-**Desktop app.** Choose a verified current and click **Apply**. **Start with Windows** opens the app at sign-in. **Apply on reconnect** can reuse a saved limit for the same iPad, USB path and driver on a physical PC.
+**Desktop app.** Choose a verified current and click **Apply** to use it now. Turn on **Apply automatically** to reuse that limit when the app starts and each time you reconnect the same iPad to the same USB port. Minimize to keep the app running in the system tray.
+
+Starting with v0.4.1, **Start with Windows** launches in the tray. Closing the window asks whether to keep running. Select **Remember my choice** to skip the prompt or change it later under **Device details → When I close the window**.
 
 **Restore 0.5 A** pauses automatic charging until the next USB connection, even if you reopen the app. A timed CLI trial also ends at 0.5 A. To raise the limit again now, click **Apply**. [Desktop settings](docs/libusb-charge.md#windows-desktop-app)
 

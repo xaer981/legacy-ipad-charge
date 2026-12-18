@@ -61,7 +61,7 @@ internal static class GuiSmokeTest
             "WPD charging controls without a telemetry callback");
         CheckKey(window.EnableButton, "A", "Apply 2.0 A");
         CheckKey(window.StartupCheckbox, "S", "Start with Windows");
-        CheckKey(window.AutomaticCheckbox, "N", "Apply on reconnect");
+        CheckKey(window.AutomaticCheckbox, "N", "Apply automatically");
         CheckKey(window.DetailsButton, "D", "Device details");
         window.DetailsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         CheckKey(window.RefreshButton, "F", "Refresh");
@@ -97,13 +97,16 @@ internal static class GuiSmokeTest
         window.Render();
         Check(window.SummaryText.Text.Contains("without a confirmed restore") &&
             window.RestoreButton.IsEnabled, "interrupted CLI trial");
-        window.SetStatus(wpd with { Request = new(wpdTarget, 2000, false, DateTimeOffset.UtcNow) });
+        var wpdRequested = wpd with { Request = new(wpdTarget, 2000, false, DateTimeOffset.UtcNow) };
+        window.SetStatus(wpdRequested);
         window.Render();
         Check(window.LimitLabel.Text == "Last request" && window.ReportedLimit.Text == "2.0" &&
             window.SummaryText.Text.Contains("unverified") && window.RestoreButton.IsEnabled &&
             window.SuccessIcon.Visibility == Visibility.Collapsed && window.SupplyVoltage.Text == "—", "WPD request");
         var restored = wpd with { Request = new(wpdTarget, 500, false, DateTimeOffset.UtcNow) };
-        Check(!automatic.CanApply(restored) && !automatic.CanApply(requested), "manual requests take priority");
+        Check(!automatic.CanApply(restored) && !automatic.CanApply(wpdRequested), "existing requests take priority");
+        Check(automatic.CanApply(wpd with { Target = wpdTarget with { Arrival = 3 } }),
+            "automatic charging resumes on subsequent connections");
         window.SetStatus(restored);
         window.Render();
         Check(window.LimitLabel.Text == "Last request" && window.ReportedLimit.Text == "0.5" &&
@@ -151,6 +154,47 @@ internal static class GuiSmokeTest
         Check(!window.IsLoaded && window.Icon is not null, "standalone resources");
         CheckSetup(window, wpd, wpdTarget);
         CheckSession();
+        CheckCloseOptions(window);
+    }
+
+    private static void CheckCloseOptions(MainWindow window)
+    {
+        Check(DesktopSettings.CurrentCommand == $"\"{Environment.ProcessPath}\" --startup", "tray startup command");
+        Check(window.ClosePreference.SelectedIndex == (int)CloseAction.Ask, "ask before closing");
+        var dismissed = new ClosePrompt();
+        Check(dismissed.Remember.IsChecked == false && dismissed.KeepButton.IsDefault, "default tray choice");
+        // WPF can report Enter instead of Y for a default button. Test the mnemonic separately.
+        dismissed.KeepButton.IsDefault = false;
+        CheckKey(dismissed.KeepButton, "Y", "Yes, keep in tray");
+        CheckKey(dismissed.ExitButton, "N", "No, exit");
+        CheckKey(dismissed.Remember, "R", "Remember my choice");
+        dismissed.Close();
+        Check(dismissed.Choice == CloseAction.Ask, "dismissing the prompt keeps the window open");
+
+        var folder = Directory.CreateTempSubdirectory("legacy-ipad-close-");
+        try
+        {
+            var settings = new DesktopSettings(folder.FullName);
+            Check(settings.LoadCloseAction() == CloseAction.Ask, "first close");
+            foreach (var choice in new[] { CloseAction.Tray, CloseAction.Exit })
+            {
+                var dialog = new ClosePrompt();
+                var button = choice == CloseAction.Tray ? dialog.KeepButton : dialog.ExitButton;
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(dialog.Choice == choice, "close prompt response");
+                settings.SaveCloseAction(choice);
+                Check(new DesktopSettings(folder.FullName).LoadCloseAction() == choice, "remember close choice");
+            }
+            settings.SaveCloseAction(CloseAction.Ask);
+            Check(settings.LoadCloseAction() == CloseAction.Ask, "reset close preference");
+            File.WriteAllText(Path.Combine(folder.FullName, "CloseAction.txt"), "invalid");
+            Check(settings.LoadCloseAction() == CloseAction.Ask, "invalid preference falls back to asking");
+        }
+        finally
+        {
+            File.Delete(Path.Combine(folder.FullName, "CloseAction.txt"));
+            folder.Delete();
+        }
     }
 
     private static void CheckSession()

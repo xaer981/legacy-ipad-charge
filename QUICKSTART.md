@@ -85,7 +85,9 @@ Use **desktop iTunes for Windows (64-bit)** or install **Apple Mobile Device Sup
 
 ## Daily use
 
-**Desktop app.** Choose a verified current and click **Apply**. **Start with Windows** opens the app at sign-in. **Apply on reconnect** can reuse a saved limit for the same iPad, USB path and driver on a physical PC.
+**Desktop app.** Choose a verified current and click **Apply** to use it now. Turn on **Apply automatically** to reuse that limit when the app starts and each time you reconnect the same iPad to the same USB port. Minimize to keep the app running in the system tray.
+
+**Start with Windows** launches in the tray. Closing the window asks whether to keep running. Select **Remember my choice** to skip the prompt or change it later under **Device details → When I close the window**.
 
 **Restore 0.5 A** pauses automatic charging until the next USB connection, even if you reopen the app. A timed CLI trial also ends at 0.5 A. To raise the limit again now, click **Apply**. [Desktop settings](docs/libusb-charge.md#windows-desktop-app)
 
@@ -112,7 +114,7 @@ Run this command to return to 500 mA.
 .\legacy-ipad-charge.exe charge restore
 ```
 
-To uninstall, turn off **Apply on reconnect** and restore 0.5 A. Select **Device details → Remove charging filter…**. Reconnect the iPad when prompted, then select **Finish removal…**. [Removal and CLI recovery](docs/libusb-charge.md#remove-the-device-filter)
+To uninstall, turn off **Apply automatically** and restore 0.5 A. Select **Device details → Remove charging filter…**. Reconnect the iPad when prompted, then select **Finish removal…**. [Removal and CLI recovery](docs/libusb-charge.md#remove-the-device-filter)
 
 ## Help
 
