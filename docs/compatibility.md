@@ -48,7 +48,7 @@ On 17 December 2026, the Windows x64 v0.3.0 candidate ran on a physical Windows 
 | --- | --- |
 | Open the GUI after an earlier restore | 500 mA |
 | Click **Apply 2.0 A**, then **Restore 0.5 A** | 2,000 → 500 mA |
-| Restart the GUI with **Apply on reconnect** enabled | Stayed at 500 mA |
+| Restart the GUI with automatic charging enabled | Stayed at 500 mA |
 | Unplug and reconnect to the same port, then click **Restore** | 2,000 → 500 mA |
 | Run a 20-second CLI trial, then restart the GUI | 1,000 → 500 mA, stayed at 500 mA |
 | Stop a second CLI trial early with **Restore** in the GUI | 1,000 → 500 mA |

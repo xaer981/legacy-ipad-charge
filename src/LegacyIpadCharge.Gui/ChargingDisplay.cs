@@ -170,9 +170,11 @@ public partial class MainWindow
             null => "",
             { } saved when !connected => $"{Amps(saved.LimitMa)} saved for a specific iPad and port.",
             { } saved when !savedHere => $"{Amps(saved.LimitMa)} saved for another connection.",
-            { } saved when status.Request is not null => $"{Amps(saved.LimitMa)} · Next connection only",
-            { } saved when !saved.CanApply(status) => $"{Amps(saved.LimitMa)} · Paused until the filter and port are ready.",
-            { } saved => $"{Amps(saved.LimitMa)} · This iPad and port"
+            { } saved when status.Request is { } request && (request.Trial || request.LimitMa != saved.LimitMa)
+                => $"{Amps(saved.LimitMa)} saved · Paused until you reconnect.",
+            { } saved when status.Request is null && !saved.CanApply(status)
+                => $"{Amps(saved.LimitMa)} · Paused until the filter and port are ready.",
+            { } saved => $"{Amps(saved.LimitMa)} saved for this iPad and port."
         };
         AutomaticText.Visibility = VisibleIf(AutomaticText.Text.Length != 0);
         FilterSummary.Text = status.FilterSummary;

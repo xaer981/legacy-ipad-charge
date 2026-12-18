@@ -61,7 +61,7 @@ internal static class GuiSmokeTest
             "WPD charging controls without a telemetry callback");
         CheckKey(window.EnableButton, "A", "Apply 2.0 A");
         CheckKey(window.StartupCheckbox, "S", "Start with Windows");
-        CheckKey(window.AutomaticCheckbox, "N", "Apply on reconnect");
+        CheckKey(window.AutomaticCheckbox, "N", "Apply automatically");
         CheckKey(window.DetailsButton, "D", "Device details");
         window.DetailsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         CheckKey(window.RefreshButton, "F", "Refresh");
@@ -97,13 +97,16 @@ internal static class GuiSmokeTest
         window.Render();
         Check(window.SummaryText.Text.Contains("without a confirmed restore") &&
             window.RestoreButton.IsEnabled, "interrupted CLI trial");
-        window.SetStatus(wpd with { Request = new(wpdTarget, 2000, false, DateTimeOffset.UtcNow) });
+        var wpdRequested = wpd with { Request = new(wpdTarget, 2000, false, DateTimeOffset.UtcNow) };
+        window.SetStatus(wpdRequested);
         window.Render();
         Check(window.LimitLabel.Text == "Last request" && window.ReportedLimit.Text == "2.0" &&
             window.SummaryText.Text.Contains("unverified") && window.RestoreButton.IsEnabled &&
             window.SuccessIcon.Visibility == Visibility.Collapsed && window.SupplyVoltage.Text == "—", "WPD request");
         var restored = wpd with { Request = new(wpdTarget, 500, false, DateTimeOffset.UtcNow) };
-        Check(!automatic.CanApply(restored) && !automatic.CanApply(requested), "manual requests take priority");
+        Check(!automatic.CanApply(restored) && !automatic.CanApply(wpdRequested), "existing requests take priority");
+        Check(automatic.CanApply(wpd with { Target = wpdTarget with { Arrival = 3 } }),
+            "automatic charging resumes on subsequent connections");
         window.SetStatus(restored);
         window.Render();
         Check(window.LimitLabel.Text == "Last request" && window.ReportedLimit.Text == "0.5" &&

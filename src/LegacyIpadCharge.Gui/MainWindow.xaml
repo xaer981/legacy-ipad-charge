@@ -159,11 +159,13 @@
                         </CheckBox>
                         <Border Height="1" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
                         <CheckBox x:Name="AutomaticCheckbox" Style="{StaticResource Switch}" IsEnabled="False" Click="AutomaticClicked"
-                                  AutomationProperties.Name="Apply on reconnect">
+                                  AutomationProperties.Name="Apply automatically">
                             <DockPanel>
                                 <TextBlock Style="{StaticResource Glyph}" Text="&#xE8EE;" />
                                 <StackPanel>
-                                    <AccessText Text="Apply on reco_nnect" />
+                                    <TextBlock Text="Apply automatically" />
+                                    <AccessText Text="When the app starts and each time you reco_nnect your iPad."
+                                                FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                     <TextBlock x:Name="AutomaticText" Style="{StaticResource Caption}" />
                                 </StackPanel>
                             </DockPanel>

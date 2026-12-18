@@ -17,7 +17,7 @@ public partial class MainWindow
         if (status.TrialActive)
             return "End the charging trial before changing the filter.";
         if (automatic is not null && automatic.InstanceId == status.Target?.InstanceId)
-            return "Turn off Apply on reconnect or clear the saved setting first.";
+            return "Turn off Apply automatically or clear the saved setting first.";
         if (status.Plan?.Step == FilterStep.Remove &&
             (Raised || status.CanCharge && telemetry?.LimitMa is null && status.Request?.LimitMa != 500))
             return "Restore 0.5 A before removing the filter.";

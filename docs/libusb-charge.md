@@ -16,12 +16,12 @@ Run `legacy-ipad-charge-gui.exe` without arguments from the extracted Windows ZI
 **Daily use**
 
 - **Start with Windows** starts the app in the system tray at sign-in in v0.4.1 and later. If you enabled it in an older version, switch it off and back on in the new app. Launch the app normally to bring its window back.
-- **Apply on reconnect** saves a separate preference for this iPad, USB path and driver. The GUI can apply the saved limit at launch or on reconnect if the filter and port are ready and this connection has no recorded request.
-- **Restore 0.5 A** pauses automatic charging for this connection. The same applies after a CLI trial or a manual change to another limit. Reopening the GUI keeps the manual choice. To raise the limit again, click **Apply** or reconnect the iPad. Turn off **Apply on reconnect** to keep it off across connections.
+- **Apply automatically** saves the selected limit for this iPad, USB path and driver on a physical PC. The setting stays on until you turn it off. When the app starts and each time you reconnect, it checks that the filter and port are ready and that no request has already been made for this connection. To apply the limit immediately, click **Apply**.
+- **Restore 0.5 A** pauses automatic charging for this connection. The same applies after a CLI trial or a manual change to another limit. Reopening the GUI keeps the manual choice. To raise the limit again, click **Apply** or reconnect the iPad. Turn off **Apply automatically** to keep it off across connections.
 - Use both programs from the same version under the same Windows account. The GUI and CLI share the last request in `%LOCALAPPDATA%\LegacyIpadCharge\LastChargeRequest.json`. Keep this file private. It contains the USB instance ID and port path. Older CLI versions cannot share their requests with the GUI.
 - A switch between Apple USB and Microsoft WPD pauses the saved preference. Check the filter and port, then clear the old setting and save the new one if needed.
 - **Virtual machines.** The GUI disables automatic charging on detected guests or when it cannot read the PC model. Detection uses firmware identifiers and can miss a VM. Leave automation off for USB passthrough. Before any manual test, check the physical port, cable and adapter again.
-- Before switching cables or adapters, turn off **Apply on reconnect** and restore **0.5 A**. Check the new hardware, then use **Device details → Change port rating…** to update a saved rating. Windows may reuse the same USB path.
+- Before switching cables or adapters, turn off **Apply automatically** and restore **0.5 A**. Check the new hardware, then use **Device details → Change port rating…** to update a saved rating. Windows may reuse the same USB path.
 - **Close (×) or Alt+F4** in v0.4.1 and later asks whether to keep running in the system tray. **Yes, keep in tray** keeps monitoring active. **No, exit** quits the app. Press **Esc** or close the prompt to return to the window. In v0.4.0, closing the window exits immediately.
 - Select **Remember my choice** to skip the prompt next time. Under **Device details → When I close the window**, choose **Ask every time**, **Keep in system tray** or **Exit the app**.
 - **Minimize** sends the app to the tray without asking. Click the tray icon to reopen it. Right-click for **Open window**, **Restore 0.5 A** or **Exit**. **Exit** always skips the prompt.
@@ -38,7 +38,7 @@ Shortcuts work while the app window is active and the corresponding control is v
 | `Alt+R` | Restore 0.5 A |
 | `Alt+C` | Open **Confirm port…** for an unconfirmed port. Select **Confirm rating** to save. |
 | `Alt+S` | Toggle **Start with Windows** |
-| `Alt+N` | Toggle **Apply on reconnect** |
+| `Alt+N` | Toggle **Apply automatically** |
 | `Alt+D` | Show or hide **Device details** |
 | `Alt+F` | Refresh the status while **Device details** is open |
 
@@ -68,7 +68,7 @@ With Apple telemetry, **Reported limit** and **USB voltage** update automaticall
 
 ### Apple setup for live readings
 
-Skip this section if you only want to charge or if the GUI already shows live readings. For live readings over USBMUX, choose **one** way to get Apple Mobile Device Support. Installing Apple software may change the iPad's driver. Restore 0.5 A first if charging is active, turn off **Apply on reconnect**, then reconnect and repeat `charge check` after setup.
+Skip this section if you only want to charge or if the GUI already shows live readings. For live readings over USBMUX, choose **one** way to get Apple Mobile Device Support. Installing Apple software may change the iPad's driver. Restore 0.5 A first if charging is active, turn off **Apply automatically**, then reconnect and repeat `charge check` after setup.
 
 - **With iTunes.** Use your existing desktop installation or install [iTunes for Windows (64-bit)](https://www.apple.com/itunes/). It includes Apple Mobile Device Support. You can close iTunes after pairing.
 - **Without iTunes.** Install only Apple Mobile Device Support x64. Bonjour and Apple Software Update are optional.
@@ -238,8 +238,8 @@ Compare `adapter_amperage_ma` before, during, and after the trial. Read `instant
 | `charge check` doesn't show `PASS` | Reconnect the iPad to the same port. Check [the physical driver](#microsoft-wpd). If the problem persists, collect the error and a [read-only USB report](../README.md#help) before reinstalling. |
 | The GUI shows **Last request** or a dash | With WPD this is expected. Check charging on the iPad. [Apple setup](#apple-setup-for-live-readings) is optional for live readings. |
 | No confirmed current limit, or the request exceeds it | Check the rating of the current port, cable, and adapter, then [save the confirmed limit](#save-the-port-limit). Use a trial current that fits that limit. |
-| The trial ended without `RESTORE_OK` | Turn off **Apply on reconnect**. [Restore 500 mA](#restore-500-ma) manually. If that fails, reconnect, run `charge check` and retry restore. |
-| Automatic charging stays paused | A manual request or trial takes priority until reconnect. Check the filter, driver and port rating. If the history cannot be read or saved, turn off **Apply on reconnect** and use manual controls until the error is resolved. |
+| The trial ended without `RESTORE_OK` | Turn off **Apply automatically**. [Restore 500 mA](#restore-500-ma) manually. If that fails, reconnect, run `charge check` and retry restore. |
+| Automatic charging stays paused | A manual request or trial takes priority until reconnect. Check the filter, driver and port rating. If the history cannot be read or saved, turn off **Apply automatically** and use manual controls until the error is resolved. |
 
 ## Restore 500 mA
 
@@ -253,7 +253,7 @@ When run in another terminal under the same Windows account and session, it sign
 
 ## Remove the device filter
 
-Turn off **Apply on reconnect** for this iPad. End any trial and select **Restore 0.5 A** or [restore from the CLI](#restore-500-ma) before removal. Leave the iPad connected.
+Turn off **Apply automatically** for this iPad. End any trial and select **Restore 0.5 A** or [restore from the CLI](#restore-500-ma) before removal. Leave the iPad connected.
 
 ### Remove in the desktop app
 
