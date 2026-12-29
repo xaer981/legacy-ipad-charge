@@ -28,11 +28,13 @@ An older iPad can lose battery charge while plugged into a computer, especially 
 
 ## Before you start
 
-Use one [listed iPad](#devices) and a USB data cable. Jailbreak is optional. With stock iOS, you can check the charging indicator or use a USB meter. With jailbreak and SSH access, you can log battery current. [How to verify charging](docs/README.md#verify-charging)
+Use one [listed iPad](#devices) and a USB data cable. Jailbreak is optional. The Windows app can read battery current over USB when iOS shares it. Use a USB meter with data passthrough to measure current in the cable. [How to verify charging](docs/README.md#verify-charging)
 
 ## Windows desktop app
 
 Set up the charging filter, choose a limit and apply it when your iPad reconnects. Restore 0.5 A at any time. The app follows your Windows theme by default. Choose **Light** or **Dark** under **Device details → Theme**.
+
+**Is the battery gaining charge?** In v0.5.0, check **Battery current** alongside the USB limit. A positive value means **Charging**. A negative value means **Discharging**, even when a higher limit is active. The app shows battery level and current when available through [Apple USB](docs/libusb-charge.md#read-power-from-the-ipad-over-usb). No SSH setup is needed.
 
 <table>
   <tr>
@@ -40,8 +42,8 @@ Set up the charging filter, choose a limit and apply it when your iPad reconnect
     <th width="50%">Dark</th>
   </tr>
   <tr>
-    <td><a href="docs/assets/windows-desktop.png"><img src="docs/assets/windows-desktop.png" alt="Light theme with a sample 2.0 A input limit, 5.0 V supply and a Restore button"></a></td>
-    <td><a href="docs/assets/windows-desktop-dark.png"><img src="docs/assets/windows-desktop-dark.png" alt="Dark theme showing the same readings, charging controls and startup options"></a></td>
+    <td><a href="docs/assets/windows-desktop.png"><img src="docs/assets/windows-desktop.png" alt="Light theme. At a 2 A limit the battery is charging at +177 mA."></a></td>
+    <td><a href="docs/assets/windows-desktop-dark.png"><img src="docs/assets/windows-desktop-dark.png" alt="Dark theme. Under a heavier load the battery is discharging at −165 mA with the same 2 A limit."></a></td>
   </tr>
 </table>
 <p align="center">
@@ -60,7 +62,7 @@ Both builds include the .NET runtime. [Quick start Windows](#quick-start-windows
 | Goal | What you need |
 | --- | --- |
 | Change the limit in the GUI or CLI | The libusb-win32 filter for this iPad. Confirm the USB connection's rating before raising the limit. |
-| Optional live limit and voltage in the GUI | The Apple USB driver, Apple Mobile Device Support x64 and a trusted iPad. [Setup with or without iTunes](docs/libusb-charge.md#apple-setup-for-live-readings) |
+| Optional live USB and battery readings | The Apple USB driver, Apple Mobile Device Support x64 and a trusted iPad. [Setup with or without iTunes](docs/libusb-charge.md#apple-setup-for-live-readings) |
 
 With [Microsoft WPD](docs/libusb-charge.md#microsoft-wpd), the GUI shows **Last request** after you apply a limit. Check charging on the iPad or with a USB meter.
 
@@ -68,7 +70,7 @@ Tested on Windows 11 x64. [Windows 10 status](docs/libusb-charge.md#windows-10-x
 
 #### 1. Check your USB port
 
-Connect the iPad and check that Windows recognizes it. For the first trial, confirm that the port, cable, and any adapter or hub support **1 A at 5 V with USB data**. Stay at the standard USB setting if you can't confirm the rating. [How to check the USB port](docs/README.md#check-the-usb-port)
+Connect the iPad and check that Windows recognizes it. For the first trial, confirm that the motherboard USB port, cable and every adapter or hub support **1 A at 5 V with USB data**. Stay at the standard USB setting if you can't confirm the rating. [How to check the USB port](docs/README.md#check-the-usb-port)
 
 > [!TIP]
 > In my setup, a **USB-A → USB-C adapter** let me use the iPad's original USB-A data cable with a higher-current USB-C port on my PC. Check the ratings of the specific port and adapter you use.
@@ -114,14 +116,14 @@ If both messages appear and charging and USB data worked during the trial, enabl
 .\legacy-ipad-charge.exe charge enable --limit-ma 1000
 ```
 
-Look for `ENABLE_OK`. To return to 500 mA, run `.\legacy-ipad-charge.exe charge restore`. [Set up 1.5 A or 2 A](#daily-use) · [Remove the filter](docs/libusb-charge.md#remove-the-device-filter)
+Look for `ENABLE_OK`. To return to 500 mA, run `.\legacy-ipad-charge.exe charge restore`. [Choose a different limit](#daily-use) · [Remove the filter](docs/libusb-charge.md#remove-the-device-filter)
 
 </details>
 
 <details>
 <summary>Optional · Show live readings in the GUI</summary>
 
-Use **desktop iTunes for Windows (64-bit)** or install **Apple Mobile Device Support x64** separately. If the GUI already shows the limit and voltage, skip this setup.
+Use **desktop iTunes for Windows (64-bit)** or install **Apple Mobile Device Support x64** separately. If the GUI already shows the limit and voltage, skip this setup. Available battery readings depend on the iPad and iOS version.
 
 > [!TIP]
 > **Prefer to skip iTunes?** Use 7-Zip to extract `AppleMobileDeviceSupport64.msi` from [Apple’s 64-bit desktop installer](https://www.apple.com/itunes/). [Read the setup and trust instructions](docs/libusb-charge.md#apple-setup-for-live-readings) before changing drivers.
@@ -206,7 +208,7 @@ If both messages appear and charging and USB data worked during the trial, enabl
 ./legacy-ipad-charge charge enable --limit-ma 1000
 ```
 
-Look for `ENABLE_OK`. To return to 500 mA, run `./legacy-ipad-charge charge restore`. [Set up 1.5 A or 2 A](docs/linux.md#4-enable-charging-for-daily-use) · [Linux troubleshooting](docs/linux.md#troubleshooting)
+Look for `ENABLE_OK`. To return to 500 mA, run `./legacy-ipad-charge charge restore`. [Choose a different limit](docs/linux.md#4-enable-charging-for-daily-use) · [Linux troubleshooting](docs/linux.md#troubleshooting)
 
 ## Devices
 
@@ -220,6 +222,8 @@ The tested setup used **Windows 11 x64** and **jailbroken iOS 9.3.5**. Hardware 
 
 ## Daily use
 
+Choose **1.0 A**, **1.5 A**, **2.0 A** (default) or **2.4 A**. Check the motherboard USB port, data cable and every adapter or hub. Use the lowest rating at **5 V with USB data**. For example, 2.0 A needs 10 W and 2.4 A needs 12 W. The iPad decides how much to draw. [Compare limits](docs/README.md#check-the-usb-port)
+
 **Desktop app.** Choose a verified current and click **Apply** to use it now. Turn on **Apply automatically** to reuse that limit when the app starts and each time you reconnect the same iPad to the same USB port. Minimize to keep the app running in the system tray.
 
 Starting with v0.4.1, **Start with Windows** launches in the tray. Closing the window asks whether to keep running. Select **Remember my choice** to skip the prompt or change it later under **Device details → When I close the window**.
@@ -228,7 +232,7 @@ Starting with v0.4.1, **Start with Windows** launches in the tray. Closing the w
 
 **CLI.** The same commands work with Microsoft WPD and Apple USB. [Linux commands for daily use](docs/linux.md#4-enable-charging-for-daily-use)
 
-For the default **2 A**, confirm the port, cable, and any adapter all support 2 A at 5 V with data. Save the higher rating and run a new trial.
+For a connection verified at **2 A**, save the rating and run a new trial.
 
 ```powershell
 .\legacy-ipad-charge.exe charge confirm-port --max-ma 2000
@@ -241,7 +245,7 @@ For the default **2 A**, confirm the port, cable, and any adapter all support 2 
 .\legacy-ipad-charge.exe charge enable
 ```
 
-For **1.5 A**, save a limit of 1,500 mA once confirmed, then pass `--limit-ma 1500` to the trial and enable commands. After reconnecting the iPad, run `charge check` before enabling charging again.
+For another limit, save the verified rating with `charge confirm-port` and pass the same `--limit-ma` value to both `charge trial` and `charge enable`. Use `1500` for 1.5 A or `2400` for 2.4 A. After reconnecting the iPad, run `charge check` before enabling charging again.
 
 **Return to 500 mA** with `charge restore`. This works without a saved port rating.
 

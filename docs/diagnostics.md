@@ -21,7 +21,9 @@ On Windows, `device.microsoftWpd` in JSON or `microsoft_wpd` in CSV identifies a
 
 ## Read battery current
 
-The CLI reads `ioreg` over SSH or from a file, independently of the USB driver and Apple software on the PC. The GUI uses [optional Apple USB telemetry](libusb-charge.md#read-power-from-the-ipad-over-usb) for the input limit and voltage.
+The Windows app uses [optional Apple USB telemetry](libusb-charge.md#read-power-from-the-ipad-over-usb) to show the input limit, supply voltage, battery current and charge percentage. It reads `InstantAmperage` as a signed 64-bit value and rounds `100 × CurrentCapacity / MaxCapacity` to the nearest percent. Missing or invalid fields are unavailable. The adapter's `Amperage` and the iOS `IsCharging` flag do not determine the direction of battery current.
+
+The CLI reads `ioreg` over SSH or from a file, independently of the USB driver and Apple software on the PC.
 
 On the test iPad, this workflow used an existing jailbreak and SSH access. For an iPad running stock iOS, follow the [stock iOS verification steps](libusb-charge.md#stock-ios).
 

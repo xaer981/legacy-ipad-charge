@@ -44,13 +44,13 @@ internal static class CliHelp
             "--max-ma <mA>",
             """
             --max-ma   Enter a positive whole number in milliamps. Use the lowest confirmed
-                       rating of the port, cable, and any adapter at 5 V with USB data.
+                       rating of the motherboard USB port, cable, and any adapter or hub at 5 V with USB data.
             The CLI saves your input for this USB path and user account. Check it again if the cable or adapter changes.
             """, "charge confirm-port --max-ma 1000"),
         ["charge trial"] = new("Try a higher current for a limited time, then request the 500 mA baseline.",
             "[--limit-ma <mA>] [--seconds <seconds>]",
             """
-            --limit-ma   Request 1000, 1500, or 2000 mA (default: 1000).
+            --limit-ma   Request 1000, 1500, 2000, or 2400 mA (default: 1000).
             --seconds    Trial duration (1-180, default: 30).
             Save a sufficient rating with charge confirm-port first. Check USB data and charging during the trial.
             Ctrl+C also triggers a restore attempt. RESTORE_OK confirms that the restore request completed.
@@ -59,7 +59,7 @@ internal static class CliHelp
         ["charge enable"] = new("Request a higher current for daily use, without a timer.",
             "[--limit-ma <mA>]",
             """
-            --limit-ma   Request 1000, 1500, or 2000 mA (default: 2000).
+            --limit-ma   Request 1000, 1500, 2000, or 2400 mA (default: 2000).
             Save a sufficient rating with charge confirm-port first. Run charge restore to end the session.
             After reconnecting, run charge check before enabling again.
             """, "charge enable --limit-ma 1500"),

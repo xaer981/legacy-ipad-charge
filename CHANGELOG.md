@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- Added a 2.4 A option to the Windows app and the Windows and Linux CLI. The default stays at 2 A for daily use and 1 A for trials. All options use the same saved USB port rating.
+- Hovering over a disabled charging limit now shows the saved port rating and how to change it, including when to restore 0.5 A first.
+- Added battery level, signed battery current and charging status to the Windows app and tray when iOS shares the data over Apple USB. No SSH connection is needed.
+- Separated the active USB limit from battery status so a draining battery is visible even when the iPad reports a higher limit.
+
 ## 0.4.1
 
 - Renamed **Apply on reconnect** to **Apply automatically**. The saved limit works at app startup and on every matching connection. The app now shows when a manual override pauses it.

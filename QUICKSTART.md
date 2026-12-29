@@ -17,7 +17,7 @@ Jailbreak is optional. [Verify charging on stock iOS or with jailbreak](docs/REA
 | Goal | What you need |
 | --- | --- |
 | Change the limit in the GUI or CLI | The libusb-win32 filter for this iPad. Confirm the USB connection's rating before raising the limit. |
-| Optional live limit and voltage in the GUI | The Apple USB driver, Apple Mobile Device Support x64 and a trusted iPad. [Setup with or without iTunes](docs/libusb-charge.md#apple-setup-for-live-readings) |
+| Optional live USB and battery readings | The Apple USB driver, Apple Mobile Device Support x64 and a trusted iPad. [Setup with or without iTunes](docs/libusb-charge.md#apple-setup-for-live-readings) |
 
 With [Microsoft WPD](docs/libusb-charge.md#microsoft-wpd), the GUI shows **Last request** after you apply a limit. Check charging on the iPad or with a USB meter.
 
@@ -25,7 +25,7 @@ With [Microsoft WPD](docs/libusb-charge.md#microsoft-wpd), the GUI shows **Last 
 
 ### 1. Check your USB port
 
-Connect the iPad and check that Windows recognizes it. For the first trial, confirm that the port, cable, and any adapter or hub support **1 A at 5 V with USB data**. Stay at the standard USB setting if you can't confirm the rating. [How to check the USB port](docs/README.md#check-the-usb-port)
+Connect the iPad and check that Windows recognizes it. For the first trial, confirm that the motherboard USB port, cable and every adapter or hub support **1 A at 5 V with USB data**. Stay at the standard USB setting if you can't confirm the rating. [How to check the USB port](docs/README.md#check-the-usb-port)
 
 > [!TIP]
 > In my setup, a **USB-A → USB-C adapter** let me use the iPad's original USB-A data cable with a higher-current USB-C port on my PC. Check the ratings of the specific port and adapter you use.
@@ -69,7 +69,7 @@ If both messages appear and charging and USB data worked during the trial, enabl
 .\legacy-ipad-charge.exe charge enable --limit-ma 1000
 ```
 
-Look for `ENABLE_OK`. To return to 500 mA, run `.\legacy-ipad-charge.exe charge restore`. [Set up 1.5 A or 2 A](#daily-use) · [Remove the filter](docs/libusb-charge.md#remove-the-device-filter)
+Look for `ENABLE_OK`. To return to 500 mA, run `.\legacy-ipad-charge.exe charge restore`. [Choose a different limit](#daily-use) · [Remove the filter](docs/libusb-charge.md#remove-the-device-filter)
 
 </details>
 
@@ -78,12 +78,16 @@ Look for `ENABLE_OK`. To return to 500 mA, run `.\legacy-ipad-charge.exe charge 
 
 Use **desktop iTunes for Windows (64-bit)** or install **Apple Mobile Device Support x64** separately. If the GUI already shows the limit and voltage, skip this setup.
 
+When iOS shares battery data, the app shows the charge percentage and signed battery current without SSH. **Charging** means the battery is gaining charge. **Discharging** means the battery is losing charge even if the USB limit is active. [Understand the readings](docs/libusb-charge.md#read-power-from-the-ipad-over-usb)
+
 > [!TIP]
 > **Prefer to skip iTunes?** Use 7-Zip to extract `AppleMobileDeviceSupport64.msi` from [Apple’s 64-bit desktop installer](https://www.apple.com/itunes/). [Read the setup and trust instructions](docs/libusb-charge.md#apple-setup-for-live-readings) before changing drivers.
 
 </details>
 
 ## Daily use
+
+Choose **1.0 A**, **1.5 A**, **2.0 A** (default) or **2.4 A**. Check the motherboard USB port, data cable and every adapter or hub. Use the lowest rating at **5 V with USB data**. For example, 2.0 A needs 10 W and 2.4 A needs 12 W. The iPad decides how much to draw. [Compare limits](docs/README.md#check-the-usb-port)
 
 **Desktop app.** Choose a verified current and click **Apply** to use it now. Turn on **Apply automatically** to reuse that limit when the app starts and each time you reconnect the same iPad to the same USB port. Minimize to keep the app running in the system tray.
 
@@ -93,7 +97,7 @@ Use **desktop iTunes for Windows (64-bit)** or install **Apple Mobile Device Sup
 
 **CLI.** The same commands work with Microsoft WPD and Apple USB.
 
-For the default **2 A**, confirm the port, cable, and any adapter all support 2 A at 5 V with data. Save the higher rating and run a new trial.
+For a connection verified at **2 A**, save the rating and run a new trial.
 
 ```powershell
 .\legacy-ipad-charge.exe charge confirm-port --max-ma 2000
@@ -106,7 +110,7 @@ Enable charging after verifying charging and USB data during the trial. This mod
 .\legacy-ipad-charge.exe charge enable
 ```
 
-For **1.5 A**, save a limit of 1,500 mA once confirmed, then pass `--limit-ma 1500` to the trial and enable commands. After reconnecting the iPad, run `charge check` before enabling charging again.
+For another limit, save the verified rating with `charge confirm-port` and pass the same `--limit-ma` value to both `charge trial` and `charge enable`. Use `1500` for 1.5 A or `2400` for 2.4 A. After reconnecting the iPad, run `charge check` before enabling charging again.
 
 Run this command to return to 500 mA.
 

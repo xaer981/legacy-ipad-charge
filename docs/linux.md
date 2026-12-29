@@ -43,7 +43,7 @@ Continue once `charge check` reports `PASS` and `devices` shows a physical `loca
 
 ## 3. Try a higher current
 
-Confirm that the **port, cable, and every adapter or hub** support **1 A at 5 V while carrying USB data** before the first trial. The CLI saves the number you enter for that physical USB path. Recheck the rating whenever you change a component, even if the reported path stays the same. [Checking the USB path](https://github.com/xaer981/legacy-ipad-charge/blob/main/docs/README.md#check-the-usb-port)
+Confirm that the **motherboard USB port, cable and every adapter or hub** support **1 A at 5 V while carrying USB data** before the first trial. The CLI saves the number you enter for that physical USB path. Recheck the rating whenever you change a component, even if the reported path stays the same. [Checking the USB path](https://github.com/xaer981/legacy-ipad-charge/blob/main/docs/README.md#check-the-usb-port)
 
 ```bash
 ./legacy-ipad-charge charge confirm-port --max-ma 1000
@@ -62,7 +62,7 @@ After a successful trial, use `charge enable --limit-ma 1000` to keep that setti
 ./legacy-ipad-charge charge enable
 ```
 
-For 1.5 A, confirm and save a sufficient USB-path rating, then pass `--limit-ma 1500` to both `charge trial` and `charge enable`.
+For 1.5 A or 2.4 A, save the verified rating and pass `--limit-ma 1500` or `--limit-ma 2400` to both `charge trial` and `charge enable`. A 2.4 A request requires every component to support at least 2.4 A at 5 V (12 W) with USB data.
 
 `charge enable` leaves the selected limit active without a timer. After a reconnect or reboot, use `charge check` before enabling it again. To end the session, request 500 mA. This works without a saved port rating.
 

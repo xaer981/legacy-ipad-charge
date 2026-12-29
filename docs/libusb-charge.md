@@ -10,8 +10,10 @@ Run `legacy-ipad-charge-gui.exe` without arguments from the extracted Windows ZI
 
 1. Connect one [listed iPad](compatibility.md). For limit changes, look for **Filter ready**. If the filter is missing, [install libusb-win32 1.4.0.2 x64](#install-the-device-filter) and reconnect the iPad to the same port.
 2. [Check the port, cable and adapter](#check-the-usb-port). If the port is unconfirmed, select **Confirm port…**. Under **Verified limit**, choose the highest setting that every component supports at 5 V with data. **Confirm rating** saves the rating for this USB path. Charging stays unchanged.
-3. Under **Charging limit**, select **1.0 A**, **1.5 A** or **2.0 A** within that rating. For example, choose **1.0 A** and click **Apply 1.0 A**. With Microsoft WPD, look for **Last request** and [check charging on the iPad](#stock-ios). With Apple telemetry, compare **Reported limit** to your request. For a timed first test, use the [CLI trial](#charging-commands).
+3. Under **Charging limit**, choose **1.0 A**, **1.5 A**, **2.0 A** (default) or **2.4 A** within that rating. For example, choose **1.0 A** and click **Apply 1.0 A**. With Microsoft WPD, look for **Last request** and [check charging on the iPad](#stock-ios). With Apple telemetry, compare **Reported limit** to your request. For a timed first test, use the [CLI trial](#charging-commands).
 4. Choose **Restore 0.5 A** to return to the standard limit. Exiting the app stops monitoring and leaves the current limit in place until disconnection.
+
+**Higher limit grayed out?** Hover over it to see the saved rating and the next step. If a higher limit is active, select **Restore 0.5 A** first. Then open **Device details → Change port rating…** and confirm the rating you verified for the entire USB connection.
 
 **Daily use**
 
@@ -59,6 +61,17 @@ Changing the limit and reading it back are separate operations. **Last request**
 
 With Apple telemetry, **Reported limit** and **USB voltage** update automatically. **Limit not confirmed** means the iPad reports a different value. The limit is a ceiling. Use a USB meter with data passthrough to measure actual input current.
 
+**Higher USB limit active** confirms the limit reported by iOS. The battery can still drain if the screen and apps use more power than the iPad receives. Check the battery card and the tray tooltip in v0.5.0 or later.
+
+| Battery status | Current | What it means |
+| --- | ---: | --- |
+| Charging | Positive | Energy is going into the battery. |
+| Discharging | Negative | The battery is helping power the iPad. Try lowering the brightness. |
+| Idle | 0 mA | The reported battery current is zero. |
+| Unavailable | — | iOS shared a percentage but no usable current reading. |
+
+The card shows the battery percentage when available. It stays hidden if neither reading is available. The app reads these values over USBMUX without SSH. Support on stock iOS remains unverified. Readings can repeat for several refreshes. Watch them for a few minutes under your usual workload. [Brightness test on one iPad](compatibility.md#screen-brightness-and-battery-current)
+
 | Feature | Required |
 | --- | --- |
 | Apply a limit or restore 0.5 A | Microsoft WPD or the existing Apple USB driver, plus the per-device libusb-win32 1.4.0.2 x64 filter |
@@ -86,7 +99,7 @@ Installation, USB data continuity during charging, and rollback still need a har
 
 ## Check the USB port
 
-Confirm the lowest current rating for the port, cable, and any adapter or hub at 5 V with data. Then save that rating for the connected iPad's USB path. [How to check the USB port](README.md#check-the-usb-port)
+Check the motherboard USB port, data cable and every adapter or hub. Save the lowest verified rating at 5 V with USB data. For example, choosing 2.4 A requires every component to support at least 2.4 A at 5 V (12 W) with data. [Compare charging limits](README.md#check-the-usb-port)
 
 ## Verify the downloads
 
@@ -122,7 +135,7 @@ Windows sometimes reports two addresses for one port. The app accepts one PCI pa
 | [`charge trial`](#run-a-timed-trial) | 1,000 mA for 30 seconds | The CLI sends restore when the trial ends |
 | [`charge restore`](#restore-500-ma) | 500 mA | Ends an active trial and sends the USB baseline request |
 
-`charge enable` and `charge trial` accept `--limit-ma 1000`, `1500`, or `2000`. Both require a saved rating sufficient for the request. [Save the port limit](#save-the-port-limit)
+`charge enable` and `charge trial` accept `--limit-ma 1000`, `1500`, `2000` or `2400`. Both require a saved rating sufficient for the request. [Save the port limit](#save-the-port-limit)
 
 Use `.\legacy-ipad-charge.exe --help` to list commands and `.\legacy-ipad-charge.exe charge trial --help` to see details for a specific command.
 
@@ -161,7 +174,7 @@ If GitHub is unavailable on this PC, download the verified ZIP elsewhere and use
 
 Windows Portable Devices (WPD) is built into Windows. **Keep the current driver.** Starting with v0.3.0, both the GUI and CLI use the same filter setup, saved port rating, daily charging and restore commands on WPD and Apple USB.
 
-With WPD, the GUI skips the Apple reader. It shows the last request when available and leaves voltage blank. A missing reading does not block charging. Use the [stock iOS checks](#stock-ios) or [SSH logging](#jailbreak-and-ssh) to verify the result.
+With WPD, the GUI skips the Apple reader. It shows the last request when available, leaves voltage blank and hides the battery card. A missing reading does not block charging. Use the [stock iOS checks](#stock-ios) or [SSH logging](#jailbreak-and-ssh) to verify the result.
 
 **Check the driver if needed.** Run this read-only probe with your iPad's product ID.
 
@@ -200,7 +213,7 @@ Save the USB path rating and run a trial at the intended current. Keep the iPad 
 .\legacy-ipad-charge.exe charge enable
 ```
 
-Add `--limit-ma 1500` to request 1.5 A. `ENABLE_OK` confirms completion of the USB transfer. Check charging on the iPad or with a meter. After reconnecting the iPad or restarting Windows, check the USB setup before enabling charging again. [Restore 500 mA](#restore-500-ma)
+Use the same `--limit-ma` as your trial to keep that setting. Without it, `charge enable` requests 2 A. `ENABLE_OK` confirms completion of the USB transfer. Check charging on the iPad or with a meter. After reconnecting the iPad or restarting Windows, check the USB setup before enabling charging again. [Restore 500 mA](#restore-500-ma)
 
 ## Run a timed trial
 
@@ -287,7 +300,7 @@ The CLI checks the package, driver file, service, and bindings before cleaning u
 
 ## Protocol details
 
-The CLI sends a device-recipient vendor OUT request with `bRequest=0x40` and no data stage. Its verified request layout uses `wValue=0` and sets `wIndex` to the active current above 500 mA.
+The CLI sends a device-recipient vendor OUT request with `bRequest=0x40` and no data stage. It uses `wValue=0` and sets `wIndex` to the requested current in mA minus 500.
 
 | Request | USB setup bytes |
 | --- | --- |
@@ -295,5 +308,6 @@ The CLI sends a device-recipient vendor OUT request with `bRequest=0x40` and no 
 | 1,000 mA | `40 40 00 00 F4 01 00 00` |
 | 1,500 mA | `40 40 00 00 E8 03 00 00` |
 | 2,000 mA | `40 40 00 00 DC 05 00 00` |
+| 2,400 mA | `40 40 00 00 6C 07 00 00` |
 
 The 24-byte `libusb_request` uses vendor type `2` for `LIBUSB_IOCTL_VENDOR_WRITE`. [libusb-win32 request layout](https://github.com/mcuee/libusb-win32/blob/release_1.4.0.2/libusb/src/driver/driver_api.h) · [Hardware results](compatibility.md#tested-configuration)

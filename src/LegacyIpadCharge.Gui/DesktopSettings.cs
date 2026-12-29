@@ -8,7 +8,7 @@ internal sealed record AutomaticCharge(string InstanceId, string PortPath, int L
 {
     internal bool Matches(ChargeTarget? target) =>
         target is { Arrival: > 0, PortPath: not null } && target.InstanceId == InstanceId && target.PortPath == PortPath &&
-        MicrosoftWpd == target.MicrosoftWpd && LimitMa is 1000 or 1500 or 2000;
+        MicrosoftWpd == target.MicrosoftWpd && ChargeCommands.IsSupportedLimit(LimitMa);
 
     internal bool CanApply(DeviceStatus status) =>
         status.CanCharge && status.AutomaticAllowed && !status.TrialActive && status.Request is null &&

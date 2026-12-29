@@ -6,6 +6,8 @@ The CLI automatically selects one connected iPad from the table below. Disconnec
 
 The Windows `v0.1.0` executable was tested on iPad 2 GSM with Windows 11 x64. A separate probe verified the Apple charging request on the same model in Kali WSL. Native Linux verification of the packaged CLI is pending. [Windows 10 x64 status](libusb-charge.md#windows-10-x64-untested) · [Linux results](#linux)
 
+The **2.4 A** option in v0.5.0 has passed software tests with a simulated USB connection. A hardware test of this request on Windows or Linux is still pending. The 2,400 mA limit observed on a Mac came from macOS itself.
+
 | Example iPad models | USB ID | Connector | Charging status on Windows |
 | --- | --- | --- | --- |
 | iPad (2010) | `05AC:129A` | 30-pin | Experimental |
@@ -39,6 +41,18 @@ On 23 November 2026, the `v0.1.0` executable ran both trials for 180 seconds. Ea
 | 2,000 mA | 36 | −566 → +358 → −619 mA | 12 of 12 |
 
 The 1 A trial skipped two samples after SSH read errors. The README figure shows the 2 A trial. Input limits and battery current come from `ioreg`. USB bus current was not measured. Hands-on tests covered `charge trial`. The separate `charge enable` command is covered by automated tests. [Check the USB port](libusb-charge.md#check-the-usb-port)
+
+### Screen brightness and battery current
+
+On the iPad 2 GSM with jailbroken iOS 9.3.5, the iPad reported a 2 A input limit at 5 V throughout all three runs. With the same workload, we changed the brightness manually, waited 25 seconds and sampled over USBMUX every five seconds for three minutes. Each run included 37 readings. The battery sensor updated less often than we polled it.
+
+| Brightness | Mean battery current | Range | Change in raw battery charge |
+| ---: | ---: | ---: | ---: |
+| 100% | −165 mA | −246 to −137 mA | −8 mAh |
+| 75% | +60 mA | −14 to +106 mA | +4 mAh |
+| 50% | +177 mA | +131 to +220 mA | +8 mAh |
+
+The iOS `IsCharging` flag stayed true even at full brightness. The Windows app uses the sign of `InstantAmperage` for battery status. These results describe one setup. The current drawn at the USB port was not measured.
 
 ### Windows desktop app and CLI
 

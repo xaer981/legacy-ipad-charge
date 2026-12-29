@@ -109,6 +109,8 @@ internal interface IChargeHardware
 internal sealed class ChargeCommands(IChargeHardware hardware, string userData, IChargeCoordination coordination,
     string transportName, TextWriter output, TextWriter errors, ChargeRequestState? requests = null)
 {
+    internal static bool IsSupportedLimit(int limitMa) => limitMa is 1000 or 1500 or 2000 or 2400;
+
     internal ChargeTarget Target(ChargeDevice device) =>
         new(device.InstanceId.ToUpperInvariant(), hardware.PortPath(device), device.Arrival, device.MicrosoftWpd);
 
@@ -221,8 +223,8 @@ internal sealed class ChargeCommands(IChargeHardware hardware, string userData, 
     private IChargeConnection OpenForCharging(int limitMa, out ChargeTarget target, ChargeTarget? expected = null,
         bool requireWpd = false)
     {
-        if (limitMa is not (1000 or 1500 or 2000))
-            throw new ArgumentOutOfRangeException(nameof(limitMa), "Use a charging limit of 1000, 1500, or 2000 mA.");
+        if (!IsSupportedLimit(limitMa))
+            throw new ArgumentOutOfRangeException(nameof(limitMa), "Use a charging limit of 1000, 1500, 2000, or 2400 mA.");
         var device = SelectDevice(expected);
         if (requireWpd && !device.MicrosoftWpd)
             throw new IOException("Expected Microsoft WPD on the physical iPad. Check the current driver.");

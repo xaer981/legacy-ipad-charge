@@ -10,7 +10,8 @@ using System.Xml.Linq;
 
 namespace LegacyIpadCharge.Gui;
 
-internal sealed record UsbTelemetry(int? LimitMa = null, int? SupplyMv = null, string? Message = null, bool NeedsAppleSetup = false);
+internal sealed record UsbTelemetry(int? LimitMa = null, int? SupplyMv = null, string? Message = null,
+    bool NeedsAppleSetup = false, int? BatteryMa = null, int? BatteryPercent = null);
 
 internal static class AppleUsbTelemetry
 {
@@ -108,22 +109,37 @@ internal static class AppleUsbTelemetry
             return new(Message: TelemetryUnavailable);
 
         var power = Value(Value(reply, "Diagnostics"), "IORegistry");
+        // IsCharging can stay true while the battery supplies part of the load.
+        var current = Value(power, "InstantAmperage");
+        var signed = current?.Name == "integer" ? BatteryTelemetry.ParseCurrent(current.Value) : null;
+        int? batteryMa = signed is >= int.MinValue and <= int.MaxValue ? (int)signed.Value : null;
+        var capacity = NonNegativeInteger(power, "CurrentCapacity");
+        var maximum = NonNegativeInteger(power, "MaxCapacity");
+        int? percent = maximum > 0 && capacity <= maximum
+            ? (int)Math.Round(100m * capacity.Value / maximum.Value, MidpointRounding.AwayFromZero) : null;
         if (Value(power, "ExternalConnected")?.Name == "false")
-            return new(Message: "The iPad reports no external power.");
+            return new(Message: "The iPad reports no external power.", BatteryMa: batteryMa, BatteryPercent: percent);
 
         var adapter = Value(power, "AdapterDetails");
         var limit = PositiveInteger(adapter, "Amperage") ?? PositiveInteger(adapter, "Current");
         var supply = PositiveInteger(adapter, "AdapterVoltage") ?? PositiveInteger(adapter, "Voltage");
-        return limit is null && supply is null ? new(Message: TelemetryUnavailable) : new(limit, supply);
+        return new(limit, supply, limit is null && supply is null ? TelemetryUnavailable : null,
+            BatteryMa: batteryMa, BatteryPercent: percent);
     }
 
     private static XElement? Value(XElement? dictionary, string key) => dictionary?.Name == "dict"
         ? dictionary.Elements("key").FirstOrDefault(element => element.Value == key)?.ElementsAfterSelf().FirstOrDefault()
         : null;
 
-    private static int? PositiveInteger(XElement? dictionary, string key) =>
+    private static int? PositiveInteger(XElement? dictionary, string key)
+    {
+        var value = NonNegativeInteger(dictionary, key);
+        return value > 0 ? value : null;
+    }
+
+    private static int? NonNegativeInteger(XElement? dictionary, string key) =>
         Value(dictionary, key) is { } value && value.Name == "integer" &&
-        int.TryParse(value.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0 ? number : null;
+        int.TryParse(value.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
 
     private static class AppleDevice
     {
@@ -210,7 +226,14 @@ internal static class AppleUsbTelemetry
             try
             {
                 var result = Query(channel, "AppleARMPMUCharger");
-                return result.Message == TelemetryUnavailable ? Query(channel, "IOPMPowerSource") : result;
+                if (result.Message != TelemetryUnavailable)
+                    return result;
+                var fallback = Query(channel, "IOPMPowerSource");
+                return fallback with
+                {
+                    BatteryMa = result.BatteryMa ?? fallback.BatteryMa,
+                    BatteryPercent = result.BatteryPercent ?? fallback.BatteryPercent
+                };
             }
             finally
             {

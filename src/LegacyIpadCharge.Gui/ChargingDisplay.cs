@@ -90,8 +90,48 @@ public partial class MainWindow
         if (status.Request is { } sent && actual != sent.LimitMa)
             return ("Limit not confirmed", Tone.Warning, $"Requested {Amps(sent.LimitMa)}. The iPad reports {Amps(actual)}.");
         return actual > 500
-            ? ("Enhanced charging active", Tone.Good, null)
-            : ("Standard charging", Tone.Information, null);
+            ? ("Higher USB limit active", telemetry.BatteryMa is > 0 ? Tone.Good : Tone.Information, null)
+            : ("Standard USB limit", Tone.Information, null);
+    }
+
+    private void RenderBattery()
+    {
+        var current = telemetry?.BatteryMa;
+        var percent = telemetry?.BatteryPercent;
+        BatteryCard.Visibility = VisibleIf(current.HasValue || percent.HasValue);
+        BatteryLevel.Text = percent.HasValue ? $"{percent}%" : "—";
+        BatteryBar.Visibility = VisibleIf(percent.HasValue);
+        BatteryBar.Value = percent ?? 0;
+        BatteryCurrent.Text = current is int ma
+            ? ma.ToString("+0;−0;0", CultureInfo.InvariantCulture) + " mA" : "—";
+        var (label, brush) = current switch
+        {
+            > 0 => ("Charging", "SystemFillColorSuccessBrush"),
+            < 0 => ("Discharging", "SystemFillColorCautionBrush"),
+            0 => ("Idle", "TextFillColorSecondaryBrush"),
+            null => ("Unavailable", "TextFillColorSecondaryBrush")
+        };
+        BatteryStatus.Text = label;
+        BatteryDot.SetResourceReference(Shape.FillProperty, brush);
+        BatteryBar.SetResourceReference(Control.ForegroundProperty, brush);
+    }
+
+    private void RenderLimitHint(bool busy)
+    {
+        string? hint = null;
+        if (!busy && status.CanCharge && status.PortLimit is { } rating &&
+            CurrentLimit.Items.Cast<ComboBoxItem>().Any(item => !item.IsEnabled))
+        {
+            hint = $"Saved port rating · {Amps(rating)}\n" +
+                (Raised ? "Select Restore 0.5 A first.\n" : "") +
+                "Open Device details → Change port rating…\n" +
+                "Confirm the lowest verified rating.";
+        }
+
+        foreach (ComboBoxItem item in CurrentLimit.Items)
+            item.ToolTip = item.IsEnabled ? null : hint;
+        CurrentLimit.ToolTip = CurrentLimit.IsEnabled ? null : hint;
+        AutomationProperties.SetHelpText(CurrentLimit, hint ?? "");
     }
 
     internal void Render()
@@ -127,6 +167,7 @@ public partial class MainWindow
         LimitUnit.Visibility = VisibleIf(displayed.HasValue);
         SupplyVoltage.Text = telemetry?.SupplyMv is { } mv ? Number(mv) : "—";
         VoltageUnit.Visibility = VisibleIf(telemetry?.SupplyMv is not null);
+        RenderBattery();
 
         var help = connected && (status.MicrosoftWpd || telemetry?.NeedsAppleSetup == true);
         AppleSetupHelp.Visibility = VisibleIf(help);
@@ -150,6 +191,7 @@ public partial class MainWindow
         ConfirmPortButton.Visibility = VisibleIf(!editing && canConfirm && status.PortLimit is null);
         ConfirmPortButton.IsEnabled = canConfirm && !busy;
         CurrentLimit.IsEnabled = !busy && status.CanCharge && status.PortLimit is not < 1000;
+        RenderLimitHint(busy);
         var retry = status.Request?.LimitMa == Limit && reading.HasValue && reading != Limit;
         EnableLabel.Text = (retry ? "Re_apply " : "_Apply ") + Amps(Limit);
         AutomationProperties.SetName(EnableButton, EnableLabel.Text.Replace("_", ""));
@@ -186,7 +228,12 @@ public partial class MainWindow
         ModeText.Text = status.Request is { } command
             ? $"{Amps(command.LimitMa)} at {command.SentAt.ToLocalTime():T}" + (command.Trial ? " · Trial" : "") : "None for this connection";
         RefreshButton.IsEnabled = !busy;
-        tray?.Update(title, displayed is { } value ? $"{LimitLabel.Text} · {Amps(value)}" : status.Device,
+        var detail = displayed is { } value ? $"{LimitLabel.Text} · {Amps(value)}" : status.Device;
+        if (telemetry?.BatteryPercent is not null)
+            detail += $" · {BatteryLevel.Text}";
+        if (telemetry?.BatteryMa is not null)
+            detail += $" · {BatteryStatus.Text} {BatteryCurrent.Text}";
+        tray?.Update(title, detail,
             RestoreButton.IsEnabled ? status.Target : null, changingCharge);
     }
 }
