@@ -6,7 +6,7 @@ The CLI automatically selects one connected iPad from the table below. Disconnec
 
 The Windows `v0.1.0` executable was tested on iPad 2 GSM with Windows 11 x64. A separate probe verified the Apple charging request on the same model in Kali WSL. Native Linux verification of the packaged CLI is pending. [Windows 10 x64 status](libusb-charge.md#windows-10-x64-untested) · [Linux results](#linux)
 
-The **2.4 A** option in v0.5.0 has passed software tests with a simulated USB connection. A hardware test of this request on Windows or Linux is still pending. The 2,400 mA limit observed on a Mac came from macOS itself.
+An iPad 2 GSM [reported a 2.4 A input limit on Windows](#windows-desktop-app-and-cli) during v0.5.0 testing. The 2,400 mA limit observed on a Mac came from macOS itself. Neither reading measures current in the cable.
 
 | Example iPad models | USB ID | Connector | Charging status on Windows |
 | --- | --- | --- | --- |
@@ -55,6 +55,8 @@ On the iPad 2 GSM with jailbroken iOS 9.3.5, the iPad reported a 2 A input limit
 The iOS `IsCharging` flag stayed true even at full brightness. The Windows app uses the sign of `InstantAmperage` for battery status. These results describe one setup. The current drawn at the USB port was not measured.
 
 ### Windows desktop app and CLI
+
+**v0.5.0 · 2.4 A observation.** The Windows app recorded a completed 2,400 mA request for the connected iPad 2 GSM. Two USBMUX readings on that device showed a 2,400 mA limit at 5 V and +56 mA at the battery. This was a spot check. The workload and brightness were uncontrolled, so these readings cannot be compared directly with the brightness trials. The adapter's 2.4 A rating was unverified. Automated tests cover the 2.4 A trial and restore using a simulated USB connection.
 
 On 17 December 2026, the Windows x64 v0.3.0 candidate ran on a physical Windows 11 PC with Apple USB, the existing libusb-win32 filter and an iPad 2 GSM. The tester confirmed a 2 A connection at 5 V with data. The GUI read the input limit and supply voltage over USB. Separate `ioreg` checks over SSH confirmed the limits below.
 
