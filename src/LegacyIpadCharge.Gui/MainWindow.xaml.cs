@@ -46,6 +46,11 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        foreach (ComboBoxItem item in CurrentLimit.Items)
+        {
+            ToolTipService.SetShowOnDisabled(item, true);
+            ToolTipService.SetInitialShowDelay(item, 100);
+        }
         SourceInitialized += (_, _) => FitToScreen();
         LocationChanged += (_, _) => FitToScreen(reposition: false);
         SizeChanged += (_, e) =>

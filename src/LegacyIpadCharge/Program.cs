@@ -236,7 +236,7 @@ static int PositiveInteger(string value, string option) =>
 static int CurrentLimit(Dictionary<string, string> options, string fallback)
 {
     var limit = PositiveInteger(options.GetValueOrDefault("--limit-ma", fallback), "--limit-ma");
-    return limit is 1000 or 1500 or 2000 ? limit : throw new UsageError("Use --limit-ma 1000, 1500, or 2000.");
+    return ChargeCommands.IsSupportedLimit(limit) ? limit : throw new UsageError("Use --limit-ma 1000, 1500, 2000, or 2400.");
 }
 
 static Dictionary<string, string> ParseOptions(string command, string[] args)

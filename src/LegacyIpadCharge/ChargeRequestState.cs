@@ -39,7 +39,7 @@ internal sealed class ChargeRequestState(string userData)
         {
             using var stream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             var request = JsonSerializer.Deserialize<ChargeRequest>(stream);
-            return request is { Target: not null, LimitMa: 500 or 1000 or 1500 or 2000 }
+            return request is { Target: not null } && (request.LimitMa == 500 || ChargeCommands.IsSupportedLimit(request.LimitMa))
                 ? request : throw new IOException("Invalid charging history. Apply or restore a limit manually.");
         }
         catch (FileNotFoundException) { return null; }

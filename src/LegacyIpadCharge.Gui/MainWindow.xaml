@@ -82,7 +82,7 @@
                         <Expander x:Name="AppleSetupHelp" Header="Optional · Live readings with Apple software" Margin="0,8,0,0"
                                   HorizontalContentAlignment="Stretch" Visibility="Collapsed">
                             <TextBlock TextWrapping="Wrap" FontSize="13">
-                                Live limit and voltage readings need the Apple USB driver and Apple Mobile Device Support. You can change the limit with Microsoft WPD and the charging filter.
+                                Live USB and battery readings need the Apple USB driver and Apple Mobile Device Support. You can change the limit with Microsoft WPD and the charging filter.
                                 <LineBreak />
                                 Use <Hyperlink NavigateUri="https://www.apple.com/itunes/" RequestNavigate="OpenHelpLink">desktop iTunes for Windows (64-bit)</Hyperlink> or install Apple Mobile Device Support separately.
                                 <LineBreak />
@@ -93,15 +93,49 @@
                         </Expander>
                     </StackPanel>
                 </Border>
+                <Border x:Name="BatteryCard" Style="{StaticResource Card}" Padding="16,12" Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="BatteryLevel" Style="{StaticResource Number}" FontSize="18" />
+                                <ProgressBar x:Name="BatteryBar" Width="74" Height="5" Margin="10,0,0,0"
+                                             VerticalAlignment="Center" AutomationProperties.Name="Battery level" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Caption}" Text="Battery level" />
+                        </StackPanel>
+                        <Border Grid.Column="1" BorderThickness="1,0" Padding="20,0"
+                                BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+                            <StackPanel ToolTip="Net current at the battery. Positive adds charge. Negative drains it.">
+                                <TextBlock x:Name="BatteryCurrent" Style="{StaticResource Number}" FontSize="18" />
+                                <TextBlock Style="{StaticResource Caption}" Text="Battery current" />
+                            </StackPanel>
+                        </Border>
+                        <StackPanel Grid.Column="2" Margin="20,0,0,0">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse x:Name="BatteryDot" Width="8" Height="8" Margin="0,1,7,0" />
+                                <TextBlock x:Name="BatteryStatus" FontSize="18" FontWeight="SemiBold"
+                                           AutomationProperties.LiveSetting="Polite" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Caption}" Text="Status" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
                 <Border x:Name="ControlsCard" Style="{StaticResource Card}" Padding="16,14" Visibility="Collapsed">
                     <DockPanel>
                         <TextBlock Style="{StaticResource Glyph}" Text="&#xE945;" />
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                             <ComboBox x:Name="CurrentLimit" Width="85" SelectedIndex="2" FontSize="13" VerticalContentAlignment="Center"
+                                      ToolTipService.ShowOnDisabled="True"
                                       AutomationProperties.Name="Requested charging limit" SelectionChanged="LimitChanged">
                                 <ComboBoxItem Content="1.0 A" Tag="1000" />
                                 <ComboBoxItem Content="1.5 A" Tag="1500" />
                                 <ComboBoxItem Content="2.0 A" Tag="2000" />
+                                <ComboBoxItem Content="2.4 A" Tag="2400" />
                             </ComboBox>
                             <Button x:Name="ConfirmPortButton" Click="ConfirmPortClicked" Margin="8,0,0,0" AutomationProperties.Name="Confirm port…"
                                     Style="{DynamicResource AccentButtonStyle}" FontSize="13" IsEnabled="False" Visibility="Collapsed">
@@ -129,7 +163,7 @@
                     <StackPanel>
                         <TextBlock FontWeight="SemiBold" Text="Confirm this USB connection" />
                         <TextBlock TextWrapping="Wrap" Margin="0,4,0,10" FontSize="13"
-                                   Text="Check the maximum current supported by the port, cable and any adapter at 5 V with USB data. Windows cannot verify this rating." />
+                                   Text="Check the motherboard USB port, cable and any adapter or hub at 5 V with USB data. Save the lowest rating. Windows cannot verify it." />
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                 <Button x:Name="CancelRating" Content="Cancel" Click="CancelRatingClicked" />
@@ -142,6 +176,7 @@
                                     <ComboBoxItem Content="1.0 A" Tag="1000" />
                                     <ComboBoxItem Content="1.5 A" Tag="1500" />
                                     <ComboBoxItem Content="2.0 A" Tag="2000" />
+                                    <ComboBoxItem Content="2.4 A" Tag="2400" />
                                 </ComboBox>
                             </StackPanel>
                         </DockPanel>

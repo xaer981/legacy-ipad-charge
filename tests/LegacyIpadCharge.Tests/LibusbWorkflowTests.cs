@@ -15,7 +15,8 @@ internal static class LibusbWorkflowTests
     {
         Check(Convert.ToHexString(LibusbConnection.RequestHeader()) == "B80B0000" + new string('0', 40));
         const string prefix = "B80B000002000000000000004000000000000000";
-        foreach (var (offset, suffix) in new[] { (0, "00000000"), (500, "F4010000"), (1000, "E8030000"), (1500, "DC050000") })
+        foreach (var (offset, suffix) in new[] { (0, "00000000"), (500, "F4010000"), (1000, "E8030000"),
+            (1500, "DC050000"), (1900, "6C070000") })
         {
             Check(Convert.ToHexString(LibusbConnection.Request(offset)) == prefix + suffix);
             Check(Convert.ToHexString(AppleChargingProtocol.ActiveCurrent(offset).ToBytes()) == "40400000" + suffix);
@@ -83,6 +84,50 @@ internal static class LibusbWorkflowTests
         Fails(() => commands.Trial(1500, TimeSpan.Zero, CancellationToken.None), "exceeds");
         commands.Trial(1000, TimeSpan.Zero, CancellationToken.None);
         Check(rig.Requests.SequenceEqual([500, 0]));
+    }
+
+    internal static void MaximumLimit()
+    {
+        using var rig = new Rig();
+        var state = new ChargeRequestState(rig.Paths.UserData);
+        var commands = new ChargeCommands(rig, rig.Paths.UserData, Coordination(rig), "mock",
+            TextWriter.Null, TextWriter.Null, state);
+        var device = Device() with { Arrival = 1 };
+        rig.DevicesList = [device];
+        var target = commands.Target(device);
+        void Trial() => commands.Trial(2400, TimeSpan.Zero, CancellationToken.None);
+
+        Fails(Trial, "No confirmed current limit");
+        commands.ConfirmPort(2000);
+        Fails(Trial, "confirmed limit of 2000");
+        Fails(() => commands.Enable(2400), "confirmed limit of 2000");
+        Fails(() => commands.Enable(2400, target, automatic: true), "confirmed limit of 2000");
+        commands.ConfirmPort(2399);
+        Fails(Trial, "confirmed limit of 2399");
+        Check(rig.OpenCount == 0 && rig.Requests.IsEmpty && state.Read(target) is null);
+
+        commands.ConfirmPort(2400);
+        Trial();
+        Check(rig.Requests.SequenceEqual([1900, 0]) && state.Read(target) is { LimitMa: 500, Trial: false });
+        commands.Enable(2400);
+        Check(state.Read(target) is { LimitMa: 2400, Trial: false });
+        commands.ConfirmPort(2000);
+        commands.Restore(CancellationToken.None);
+        Check(rig.Requests.SequenceEqual([1900, 0, 1900, 0]));
+
+        rig.DevicesList = [device with { Arrival = 2 }];
+        commands.ConfirmPort(3000);
+        commands.Enable(2400, commands.Target(rig.DevicesList.Single()), automatic: true);
+        Check(rig.Requests.Last() == 1900);
+        try
+        {
+            commands.Enable(2401);
+            throw new InvalidOperationException("Accepted more than 2400 mA.");
+        }
+        catch (ArgumentOutOfRangeException) { }
+        rig.FailNextTransfer = true;
+        Fails(Trial, "transfer interrupted");
+        Check(rig.Requests.SequenceEqual([1900, 0, 1900, 0, 1900, 1900, 0]));
     }
 
     internal static void WpdInstallation()

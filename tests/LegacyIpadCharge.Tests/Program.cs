@@ -152,6 +152,7 @@ var tests = new (string Name, Action Run)[]
     ("Missing Visual C++ runtime blocks the filter tool before staging", LibusbWorkflowTests.FilterRuntime),
     ("Read-only driver sources and rollback of old read-only copies", LibusbWorkflowTests.ReadOnlyDriver),
     ("Charging limits, timed restore, and interrupted requests", LibusbWorkflowTests.Charging),
+    ("2.4 A requires a verified path and preserves the 500 mA restore", LibusbWorkflowTests.MaximumLimit),
     ("Manual limits and trial restore survive GUI restarts", LibusbWorkflowTests.AutomaticAfterRestore),
     ("Opening a handle rechecks the port, arrival and driver", LibusbWorkflowTests.RecheckAfterOpen),
     ("Existing rollback files and recoverable filter installation", LibusbWorkflowTests.Installation),
